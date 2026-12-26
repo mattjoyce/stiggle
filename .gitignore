@@ -1,0 +1,18 @@
+# Built program
+/stiggle
+/stiggle.exe
+/dist/
+
+# Local data and settings
+*.db
+*.db-shm
+*.db-wal
+/stiggle.yaml
+.stiggle
+.env
+
+# Tools and operating system
+*.test
+*.out
+.DS_Store
+._*

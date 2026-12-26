@@ -1,0 +1,500 @@
+# Stiggle: Specification (Draft 6)
+
+Status: ready for build, stage 1. Language: ASD-STE100 Simplified Technical English.
+The name of the system is Stiggle. The name of the program is `stiggle`.
+This draft includes the results of the luminary panel review of 2026-12-26 (refer to `reviews/luminary-spec-2026-12-26/`).
+It also includes decisions 9 to 19 of 2026-12-27 (refer to section 15).
+
+## 1. Purpose
+
+Stiggle shows the progress of agents and pipelines on one web page.
+Agents and scripts send updates to a server.
+The page shows the updates immediately.
+The user only reads the page. The user does not send commands to agents through Stiggle.
+
+## 2. Definitions
+
+| Term | Definition |
+|---|---|
+| Server | The part of the program that receives updates and supplies the page. |
+| Client | The part of the program that sends updates to the server. |
+| Page | The single web page that shows all data. |
+| Writer | An agent or a script that sends updates. |
+| Source | A short name that identifies one writer. |
+| Tab | A named topic. A tab contains one register pane and one log pane. |
+| Group | A set of tabs that have the same name before the first dot. |
+| Register | A named value in a tab. |
+| Widget | The item on the page that shows one register. |
+| Log line | One line of text that a writer adds to the log of a tab. |
+| Silent | The condition of a source that sent no update in the stale time. |
+| Stale | The condition of a register whose source is silent. |
+
+## 3. Design rules
+
+1. There is one server and one page for all projects and topics.
+2. The page has a maximum of two tab levels: group and tab.
+3. Each tab has only two panes: the register pane and the log pane.
+4. A writer can give the size of a register. A writer cannot give its position.
+5. The server creates a tab or a register when it gets the first update for it.
+6. A register holds only its current value. Stiggle does not keep a history of values.
+7. The log holds events. Each log line is added to the end.
+8. Stiggle must not stop or delay the work of a writer.
+9. The API is tolerant. It accepts an update when it can understand it, and it tells the writer how to correct it.
+
+## 4. Names
+
+### 4.1 Tab names
+
+1. A tab name can contain lowercase letters, digits, hyphens and dots.
+2. The maximum length is 64 characters.
+3. The server stores each tab name as one string. No server function uses the group.
+4. The page divides the name at the first dot only. The text before the dot is the group. The text after the dot is the tab.
+5. Example: `a.b.c` is tab `b.c` in group `a`.
+6. A name without a dot is a tab without a group.
+7. If tab `a` and tab `a.b` exist, the page shows tab `a` as the first tab in group `a`.
+
+### 4.2 Register names and source names
+
+1. A register name or a source name can contain lowercase letters, digits and hyphens.
+2. The maximum length is 64 characters.
+3. A register name is unique in its tab.
+
+### 4.3 Correction of names
+
+1. The server changes uppercase letters to lowercase letters.
+2. The server changes spaces and underscores to hyphens.
+3. The server removes other characters that are not permitted.
+4. The server cuts a name that has more than 64 characters.
+5. The server puts a warning in the reply when it changes a name.
+6. If the name is empty after the correction, the server rejects the update.
+
+## 5. Registers
+
+### 5.1 General rules
+
+1. A register has a name, a type, a value, a source, a sequence number and the time of its last update.
+2. The sequence number shows the order of creation. The server stores it. It does not change.
+3. An update replaces the full value. An optional field that is not in the update gets its default.
+4. An update with the same contents gives the same result each time. The exceptions are `counter` with `inc` and `countdown` with `seconds`.
+5. If an update has a different type from the existing register, the new type replaces the old type. The server puts a warning in the reply.
+6. If the type is not known, the server stores the register as type `text`. The value is the body of the update, written as text. The server puts a warning in the reply.
+7. The server sets all times. It does not use the clock of the writer.
+
+### 5.2 Types
+
+| Type | Fields in the update | Default | Rules |
+|---|---|---|---|
+| `progress` | `value` (necessary), `total` | `total`: 100 | The server limits `value` to the range 0 to `total`. |
+| `counter` | `set` or `inc` | `inc`: 1 | `inc` on a register that does not exist starts from 0. |
+| `status` | `state` (necessary), `text` | `text`: empty | Permitted states: `idle`, `running`, `ok`, `warn`, `error`, `blocked`. |
+| `timer` | `action` (necessary) | | `start` does nothing if the timer operates. `stop` holds the elapsed time. `reset` sets the elapsed time to zero and stops the timer. |
+| `countdown` | `deadline` or `seconds` | | `seconds` is counted from the time the server gets the update. |
+| `text` | `value` (necessary) | | Maximum 500 characters. |
+
+1. The state `blocked` means that the writer waits for the user.
+2. An update with `inc` can be lost or sent two times. This is permitted. The client does not send an update again.
+3. The page calculates the display of timers and countdowns. A writer does not send an update for each second.
+
+### 5.3 Samples
+
+1. The server keeps the last 60 values of each `progress` and `counter` register, with their times.
+2. The page uses the samples for the rate, the estimated time to completion and a small trend line.
+3. The samples are kept in memory only. They are not a history.
+
+## 6. Sources and stale registers
+
+1. Each update has a source. The client always sends one (refer to section 9.2).
+2. If an update has no source, the server uses the source `unknown` and puts a warning in the reply.
+3. The server records the time of the last update from each source in each tab.
+4. A source becomes silent when it sends no update to the tab in the stale time.
+5. A source can tell the server that its work is completed. This is the end message.
+6. A subsequent register update or log line from that source in that tab removes the end condition.
+7. The registers of a source are stale when the source is silent, has not sent the end message, and has no `status` register in state `blocked`.
+8. The page shows a stale register with decreased brightness and with the age of its last update.
+9. A timer of a stale register does not continue to count on the page.
+
+## 7. Log
+
+1. Each tab has one log.
+2. A log line has an identification number, a time, a source, a level and text.
+3. The permitted levels are `info`, `warn` and `error`. The default is `info`.
+4. The maximum length of the text is 2000 characters. The server cuts longer text and puts a warning in the reply.
+5. The server keeps the last 500 log lines for each tab. It discards older lines.
+6. The server accepts a maximum of 20 log lines each second from one source in one tab. It discards the others and adds one log line that gives the number discarded.
+
+## 8. API
+
+### 8.1 Requests
+
+All request bodies and replies use JSON. The API does not contain the names of widget libraries.
+
+| Method and path | Function |
+|---|---|
+| `PUT /api/tabs/{tab}/reg/{name}` | Create or update a register. |
+| `POST /api/tabs/{tab}/log` | Add a log line. |
+| `POST /api/tabs/{tab}/end` | Send the end message for a source. |
+| `GET /api/state` | Get all tabs, registers, sources and log lines. |
+| `GET /api/stream` | Get changes as server-sent events. |
+| `GET /api/tabs` | Get the list of tab names. |
+| `DELETE /api/tabs/{tab}/reg/{name}` | Remove a register. |
+| `DELETE /api/tabs/{tab}/log` | Remove all log lines of a tab. |
+| `DELETE /api/tabs/{tab}` | Remove a tab and its contents. |
+
+Examples:
+
+```
+PUT /api/tabs/anam.ingest/reg/files
+{"type": "progress", "value": 40, "total": 200, "source": "ingest-agent"}
+
+PUT /api/tabs/anam.ingest/reg/state
+{"type": "status", "state": "blocked", "text": "Schema decision necessary", "source": "ingest-agent"}
+
+POST /api/tabs/anam.ingest/log
+{"text": "Parsed batch 4", "source": "ingest-agent"}
+
+POST /api/tabs/anam.ingest/end
+{"source": "ingest-agent"}
+```
+
+Optional fields in a register update: `source`, `size` (refer to section 10.4).
+
+### 8.2 Replies
+
+1. The server accepts each update that it can understand. It replies with code 200.
+2. The reply to an accepted update is `{"ok": true, "warnings": []}`. Each warning is one sentence that tells the writer what the server changed and what to send the next time.
+3. The server ignores fields that it does not know. It puts a warning in the reply.
+4. The server rejects an update only when it cannot understand it. Examples: the body is not JSON, a necessary field is missing, a name is empty after correction.
+5. The reply to a rejected update has code 400 and the body `{"ok": false, "error": "...", "example": "..."}`. The example shows a correct request.
+
+### 8.3 State
+
+`GET /api/state` gives this structure:
+
+```
+{
+  "seq": 1042,
+  "server_time": "2026-12-26T11:00:00Z",
+  "stale_seconds": 600,
+  "tabs": [
+    {
+      "name": "anam.ingest",
+      "sources": [
+        {"name": "ingest-agent", "last_seen": "2026-12-26T10:59:40Z", "ended": false}
+      ],
+      "registers": [
+        {
+          "name": "files", "type": "progress", "order": 1, "size": null,
+          "source": "ingest-agent", "updated": "2026-12-26T10:59:40Z",
+          "value": {"value": 40, "total": 200},
+          "samples": [["2026-12-26T10:59:30Z", 38], ["2026-12-26T10:59:40Z", 40]]
+        }
+      ],
+      "log": [
+        {"id": 311, "time": "2026-12-26T10:59:41Z", "source": "ingest-agent", "level": "info", "text": "Parsed batch 4"}
+      ]
+    }
+  ]
+}
+```
+
+The `value` object for each type:
+
+| Type | `value` |
+|---|---|
+| `progress` | `{"value": 40, "total": 200}` |
+| `counter` | `{"value": 3}` |
+| `status` | `{"state": "blocked", "text": "..."}` |
+| `timer` | `{"running": true, "started": "<time>", "elapsed_ms": 0}` |
+| `countdown` | `{"deadline": "<time>"}` |
+| `text` | `{"value": "..."}` |
+
+For a timer, `elapsed_ms` is the time counted before the last start.
+
+### 8.4 Stream
+
+1. Each event has a sequence number `seq`. The number increases by 1 for each event.
+2. Event kinds: `register`, `register_removed`, `log`, `log_cleared`, `source`, `tab_removed`.
+3. A `register` event contains the full register object. A `log` event contains the full log line. Each event contains the tab name.
+4. If the page finds a missing sequence number, or connects again, it gets the full state again.
+5. The server sends a maximum of 5 events each second for one register. It sends only the newest value.
+6. The page uses `server_time` to correct for a difference between its clock and the server clock.
+
+## 9. Client
+
+### 9.1 Commands
+
+```
+stiggle progress  <name> <value>[/<total>]
+stiggle counter   <name> inc [<n>]
+stiggle counter   <name> set <n>
+stiggle status    <name> <state> [<text>]
+stiggle timer     <name> start|stop|reset
+stiggle countdown <name> <duration or time>
+stiggle text      <name> <value>
+stiggle log       <text>
+stiggle end
+stiggle rm        <name>
+stiggle use       <tab>
+stiggle tabs
+stiggle pipe
+stiggle serve
+```
+
+Options for all update commands: `--tab <tab>`, `--source <name>`, `--size <size>`, `--level <level>` (for `log`), `--every <duration>`, `--strict`.
+
+Examples:
+
+```
+stiggle use anam.ingest
+stiggle progress files 40/200
+stiggle status state blocked "Schema decision necessary"
+stiggle log "Parsed batch 4"
+stiggle end
+```
+
+### 9.2 Tab and source
+
+1. The client finds the tab in this sequence: the `--tab` option, the environment variable `STIGGLE_TAB`, a `.stiggle` file, the name of the work directory.
+2. The command `stiggle use <tab>` writes the tab name to a `.stiggle` file in the work directory. The file contains only the tab name, on one line.
+3. The client looks for the `.stiggle` file in the work directory and then in each directory above it.
+4. The client finds the source in this sequence: the `--source` option, the environment variable `STIGGLE_SOURCE`, the name of the computer and the name of the project directory together.
+5. The project directory is the directory that contains the nearest `.stiggle` file in or above the work directory. If there is no such file, it is the work directory.
+6. Writers in the same project directory on the same computer use the same source. A writer that must be separate sets `STIGGLE_SOURCE`.
+7. The client reads the server address from the environment variable `STIGGLE_URL`. The default is `http://localhost:8470`.
+8. If the server address is not a correct URL, the client writes a warning and sends nothing. The exit code obeys section 9.3.
+
+### 9.3 Failure and rate
+
+1. The client waits a maximum of 1 second for the server.
+2. The client always ends with exit code 0, also when the server does not answer or rejects the update.
+3. The client writes warnings and errors from the server to the standard error stream. Thus an agent can read them and correct its next command.
+4. With the option `--strict`, the client ends with exit code 1 on a failure. Use this option for tests only.
+5. The client does not send an update again after a failure.
+6. One update each second is sufficient for a register. Do not send more.
+7. With the option `--every <duration>`, the client sends the update only if the last update of that register was sent before that duration. The client keeps the time of the last send in a temporary file.
+8. The option `--every` applies only to `progress` and `counter` with `set`. For other commands, the client ignores the option and writes a warning.
+9. The client always sends a `progress` update in which `value` is equal to or more than `total`, also with `--every`.
+10. `--every` can skip the last `counter` value of a loop. After the loop, send that value again without the option.
+11. The command `stiggle pipe` reads commands from the standard input stream, one command on each line, without the word `stiggle`. It uses one connection. It sends all log lines. Use it for loops with many steps.
+12. `pipe` sends a maximum of one update each second for each `progress`, `counter` and `text` register. It holds the newest value and sends it when that second ends, also when no more input arrives.
+13. `pipe` combines the held commands of one `counter` into one command with the same result. It does not lose an `inc`.
+14. `pipe` sends all held values before it sends a `status`, `timer`, `countdown`, `end` or `rm` command, and at the end of the input.
+
+## 10. Page
+
+### 10.1 Tab strip
+
+1. The top row shows the groups and the tabs that have no group.
+2. When the user selects a group, a second row shows the tabs of that group.
+3. The first item in the second row is `all`. It shows the group view.
+4. When the user selects a tab that has no group, the page does not show a second row.
+5. In stages 1 and 2, there is no group view. The second row has no `all` item. When the user selects a group, the page shows the first tab of the group.
+
+### 10.2 Tab view
+
+1. The register pane shows the registers as widgets.
+2. The log pane shows the log lines. The newest line is at the bottom.
+3. Each log line shows the time, the source and the text. Lines of level `warn` and `error` have different colours. Lines of level `info` have no colour mark.
+4. The user can set the direction of the division between the panes: horizontal or vertical. This is a page setting.
+
+### 10.3 Widgets
+
+1. Each widget shows the register name, the value and the source on a small area.
+2. A widget uses its area for data. It has no decoration.
+3. Widgets are in a grid of equal cells, in the order of the sequence numbers. The grid has as many columns as the width permits.
+4. The page uses the components of an existing library where a component is applicable. The selected library is Web Awesome (free version). Make sure that it has each necessary component before the build starts.
+5. The library files are contained in the program. The page does not load files from the internet.
+
+| Register type | Widget contents |
+|---|---|
+| `progress` | Bar, percentage, value and total, rate, estimated time to completion, trend line. |
+| `counter` | Number and trend line. |
+| `status` | Coloured mark, state and text. |
+| `timer` | Elapsed time as a clock display. |
+| `countdown` | Remaining time as a clock display. |
+| `text` | Value. |
+
+The clock display is one small custom element. The library does not have one.
+
+### 10.4 Register sizes (stage 3)
+
+This section is not part of stage 1. In stage 1, the server stores the `size` field and the page ignores it.
+
+1. A writer can give a size to a register: `small`, `medium`, `large` or `wide`.
+2. The page makes cells by division of the register pane into halves. It divides the pane into a left half and a right half, then each half into a top half and a bottom half, and continues in this sequence.
+3. The sizes are fractions of the pane: `small` is one sixteenth, `medium` is one eighth, `large` is one quarter, `wide` is one half.
+4. A register with no size is `small`. If all the registers of the tab go into one pane at `medium`, the page uses `medium` for them. The page does not select a larger size automatically.
+5. The page puts the registers in cells in the order of their sequence numbers. Each register gets the first free cell of its size.
+6. If the registers do not go into one pane, the page adds a second pane below the first pane.
+7. The layout does not depend on the dimensions of the window.
+
+### 10.5 Group view
+
+1. The group view shows the register pane of each tab in the group.
+2. The group view does not show logs.
+
+### 10.6 Badges
+
+1. Each tab shows three numbers with different colours: registers in state `blocked`, registers in state `error`, and stale registers.
+2. Each group shows the sums for its tabs.
+3. The page does not show a number that is zero.
+
+### 10.7 Links and removal
+
+1. The address `/#name` opens the tab with that exact name. Example: `/#a.b` opens tab `b` in group `a`.
+2. If there is no tab with that name, the address opens the group with that name.
+3. The address `/#group/` always opens the group. The `all` item uses this address.
+4. The user can remove a register, the log of a tab, or a full tab from the page.
+5. A group disappears when its last tab is removed.
+
+## 11. Agent skill
+
+A skill tells an agent how to use Stiggle. The skill must contain these instructions:
+
+1. Before the first update, look for a `.stiggle` file. If there is one, use it and do not ask the user.
+2. If there is none, run `stiggle tabs`. Ask the user for the tab name and show the existing tabs as options. Then run `stiggle use <tab>`.
+3. If there is no user to ask, do not run `stiggle use`. The client then uses the name of the work directory.
+4. Use specific register names.
+5. Set a `status` register to `blocked` when you wait for the user.
+6. Run `stiggle end` when the work stops.
+7. A subagent does not run `stiggle end` if it uses the same source as its parent.
+8. Read the warnings that the client writes. Correct the next command.
+9. Use `stiggle pipe` or the `--every` option in a loop.
+
+Hooks and scripts:
+
+1. Pipeline scripts call the client directly for progress and counters.
+2. Claude Code hooks set the status to `blocked` when a session waits for the user, and run `stiggle end` when a session stops.
+
+## 12. Implementation
+
+1. Stiggle is one Go program. The command `stiggle serve` starts the server. The other commands are the client.
+2. The page and the widget library are static files that are contained in the program.
+3. The program is built for Windows and for Linux.
+4. The server operates on the home network only. It has no authentication.
+
+Storage:
+
+1. The server keeps all state in memory. All reads use the memory.
+2. The server stores tabs, registers, sources and log lines in one SQLite database file.
+3. The server writes changes to the database in one transaction each 2 seconds. It also writes when it stops.
+4. The server reads the database when it starts.
+5. The database uses the write-ahead log mode.
+6. The SQLite driver must not need a C compiler.
+7. Only the storage part of the server uses the database. The API and the page do not depend on it.
+8. Samples are not stored.
+
+Settings for `stiggle serve`:
+
+| Option | Environment variable | Key in the file | Default |
+|---|---|---|---|
+| `--config` | `STIGGLE_CONFIG` | | `stiggle.yaml` in the work directory |
+| `--addr` | `STIGGLE_ADDR` | `addr` | `0.0.0.0:8470` |
+| `--db` | `STIGGLE_DB` | `db` | `stiggle.db` in the work directory |
+| `--stale` | `STIGGLE_STALE` | `stale` | `10m` |
+
+1. The program loads its settings with the Ashlar library (`github.com/mattjoyce/ashlar`).
+2. The sequence of priority is: option, environment variable, file, default.
+3. The file is optional. If the user gives a path with `--config` or `STIGGLE_CONFIG`, the file must exist.
+4. If a setting is not correct or a key is not known, the server does not start. It writes the error and the source of the incorrect value.
+5. The repository contains a JSON Schema for the file and an example file, `stiggle.example.yaml`. It does not contain the file of a specific computer.
+
+Quality:
+
+1. The code must pass the go-quality gate (`check.sh` from `github.com/mattjoyce/go-quality`).
+2. The `go` line in `go.mod` has a full version number, for example `1.26.0`.
+3. The program uses a released version of Ashlar. The first version is v0.4.0.
+
+Expected quantities: 10 to 30 tabs, a maximum of 32 registers in a tab, 500 log lines in a tab, 1 to 3 pages open.
+
+## 13. Build stages and acceptance tests
+
+A stage is complete when its acceptance tests and the go-quality gate pass.
+
+### Stage 1: server, client, log, basic widgets
+
+Contents: sections 4, 5, 6 (rules 1 to 3, 5 and 6), 7 to 9, 10.1 to 10.3, 10.7 and 12, for the types `progress`, `counter`, `status` and `text`. Trend lines are part of stage 2.
+
+1. `stiggle progress files 40/200` in an empty directory makes a tab with the directory name and a widget that shows 20 percent in less than 1 second.
+2. After `stiggle use a.b`, updates go to tab `b` in group `a`.
+3. An update with type `Progress Bar` for a new name is accepted as `text` and the reply contains a warning.
+4. An update that changes the type of a register is accepted and the reply contains a warning.
+5. A request that is not JSON gets code 400 with an example.
+6. With the server stopped, each client command ends in less than 2 seconds with exit code 0.
+7. After a server restart, all registers and log lines are there and the order of the widgets is the same.
+8. After the page loses its connection and connects again, it shows the same data as a new page.
+9. The page operates with no internet connection.
+10. 1000 lines sent through `stiggle pipe` in one second do not stop the server. The log shows a maximum of 20 lines for that second and one line with the number discarded.
+11. 200 `progress` commands, up to 200/200, sent through `stiggle pipe` in less than 1 second give a widget that shows 200/200.
+12. 100 `counter items inc` commands sent through `stiggle pipe` give the value 100.
+13. In a project with a `.stiggle` file, a command from a subdirectory and a command from the project directory have the same source.
+14. When tabs `a` and `a.b` exist, `/#a` opens tab `a`.
+15. An update with a tab name of 80 characters is accepted. The name is cut to 64 characters and the reply contains a warning.
+16. `stiggle serve` starts with no configuration file.
+17. With an unknown key in `stiggle.yaml`, the server does not start. The error shows the file and the line.
+18. With `STIGGLE_URL` set to text that is not a URL, each client command writes a warning and ends with exit code 0.
+
+### Stage 2: time and attention
+
+Contents: the types `timer` and `countdown`, section 6 (rules 4 and 7 to 9), section 10.6, trend lines.
+
+1. A started timer shows the same elapsed time on two computers with different clocks.
+2. `timer start` sent two times does not start the count again.
+3. A source that sends nothing for the stale time has dimmed registers with an age. The tab shows the stale number.
+4. A source with a `blocked` status does not become stale.
+5. After `stiggle end`, the registers of that source do not become stale.
+6. The three badge numbers have different colours and the group shows the sums.
+7. A source that sends an update after `stiggle end` can become stale again.
+
+### Stage 3: sizes and group view
+
+Contents: sections 10.4 and 10.5.
+
+1. The same registers give the same layout at each window dimension.
+2. A register with `--size wide` uses one half of the pane.
+3. Three registers with no size each use one eighth of the pane.
+4. The group view shows the register panes of all tabs in the group and no logs.
+
+### Stage 4: skill and hooks
+
+Contents: section 11.
+
+1. A new agent session in a directory with no `.stiggle` file asks the user one time for the tab.
+2. A second session in the same directory does not ask.
+3. A session that stops sends the end message without an instruction from the user.
+
+## 14. Out of scope
+
+1. Messages between agents.
+2. Position control of registers through the API.
+3. History of register values, and queries on old data.
+4. Identification of separate runs of the same pipeline.
+5. Notifications to the user.
+6. More than one user, and access control.
+7. A third tab level.
+
+## 15. Decisions
+
+| No. | Question | Decision |
+|---|---|---|
+| 1 | Does Stiggle keep a history of values? | No. Scope has priority. Only 60 samples in memory for trend lines. |
+| 2 | Is the API strict or tolerant? | Tolerant, with guidance. It accepts what it can understand and replies with warnings and examples. |
+| 3 | Does a `blocked` state send a notification? | No. The page only. |
+| 4 | Which data stays after a server restart? | Tabs, registers, sources and log lines. Samples do not stay. |
+| 5 | What is the stale time? | 10 minutes. It is a setting. |
+| 6 | Do registers in state `ok` disappear automatically? | No. The user removes them. |
+| 7 | Where is the data stored? | SQLite, with memory as the read path. |
+| 8 | When is the halving layout built? | Stage 3. Stage 1 uses a grid of equal cells. |
+| 9 | Can throttling lose the last value? | `pipe`: no. It holds the newest value, adds `inc` values and sends all at the end. `--every`: only for `progress` and `counter set`. A completed `progress` is always sent. |
+| 10 | What occurs when a source sends an update after `end`? | The end condition is removed. The source can become stale again. |
+| 11 | Which directory gives the default source its name? | The directory that contains the `.stiggle` file, not the work directory. Writers in one project share a source. A writer that must be separate sets `STIGGLE_SOURCE`. |
+| 12 | What does `/#a` open when tabs `a` and `a.b` exist? | Tab `a`. A link to a tab does not change its meaning. `/#a/` opens the group. |
+| 13 | Where is section 6 built? | Stage 1 records sources and the end message. Stage 2 shows stale registers. There is no group view before stage 3. |
+| 14 | What occurs when a name has more than 64 characters? | The server cuts the name and gives a warning. |
+| 15 | Does the page show the log level? | Yes, by colour, for `warn` and `error`. |
+| 16 | How does the server get its settings? | With Ashlar: option, environment variable, optional `stiggle.yaml`, default. An incorrect setting stops the start. |
+| 17 | What does the client do with an incorrect setting? | It writes a warning and ends with exit code 0. The `.stiggle` file stays one line of text. |
+| 18 | Which quality rules apply? | The go-quality gate must pass at the end of each stage. |
+| 19 | Which version of Ashlar? | A released version, first v0.4.0. Not a local copy. |
+
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 19 are from 2026-12-27.
