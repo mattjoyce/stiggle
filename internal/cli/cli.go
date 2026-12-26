@@ -78,5 +78,5 @@ func writeCommandMessage(w io.Writer, name string) {
 			return
 		}
 	}
-	_, _ = fmt.Fprintf(w, "stiggle: warning: unknown command %q. Run 'stiggle -h' for usage.\n", name)
+	_, _ = fmt.Fprintf(w, "stiggle: warning: unknown command %.64q. Run 'stiggle -h' for usage.\n", name)
 }

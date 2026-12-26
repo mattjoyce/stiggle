@@ -3,7 +3,7 @@
 Status: ready for build. Language: ASD-STE100 Simplified Technical English.
 The name of the system is Stiggle. The name of the program is `stiggle`.
 This draft includes the results of the luminary panel review of 2026-12-26 (refer to `reviews/luminary-spec-2026-12-26/`).
-It also includes decisions 9 to 22 of 2026-12-27 (refer to section 15).
+It also includes decisions 9 to 24 of 2026-12-27 (refer to section 15).
 
 ## 1. Purpose
 
@@ -242,6 +242,8 @@ stiggle serve
 
 Options for all update commands: `--tab <tab>`, `--source <name>`, `--size <size>`, `--level <level>` (for `log`), `--every <duration>`, `--strict`.
 
+An option can be at any position before `--`. The client reads all that comes after `--` as text. When a script sends text from a variable, it puts `--` before the text. Example: `stiggle log -- "$MESSAGE"`. The same rule applies to each line of `pipe`.
+
 Examples:
 
 ```
@@ -267,7 +269,7 @@ stiggle end
 
 1. The client waits a maximum of 1 second for the server.
 2. The client always ends with exit code 0, also when the server does not answer or rejects the update.
-3. The client writes warnings and errors from the server to the standard error stream. Thus an agent can read them and correct its next command.
+3. The client writes warnings and errors from the server to the standard error stream. Thus an agent can read them and correct its next command. If that stream is closed, the client continues and the exit code does not change.
 4. With the option `--strict`, the client ends with exit code 1 on a failure. Use this option for tests only.
 5. The client does not send an update again after a failure.
 6. One update each second is sufficient for a register. Do not send more.
@@ -305,7 +307,7 @@ stiggle end
 4. The page uses the components of an existing library where a component is applicable. The selected library is Web Awesome (free version).
 5. The page uses the library for the tabs, the division between the panes, the progress bar, icons, buttons and dialogs. It uses plain HTML for the cells of the grid and for the badges, because the library components add decoration.
 6. The program contains only the library files that the page uses, their icons and their licences. A script makes the list of files.
-7. The page does not load files from the internet. The server sends a content security policy that permits only its own files.
+7. The page does not load files from the internet. The server sends a content security policy that permits only its own files and `data:` addresses.
 
 | Register type | Widget contents |
 |---|---|
@@ -538,5 +540,7 @@ Contents: section 11.
 | 20 | Which colours does the page use? | Trapped in Amber: Moonlight for dark, Golden Hour for light. The system setting selects the theme. |
 | 21 | Which parts of Web Awesome does the page use? | Version 3.16.0: tabs, split panel, progress bar, icon, button and dialog. Plain HTML for cells and badges. A test in a browser with no internet connection was satisfactory. |
 | 22 | How does the page stay independent of the internet? | The icons are local files, and a content security policy blocks all other servers. |
+| 23 | Where can options be in a command? | At any position before `--`. All that comes after `--` is text. |
+| 24 | Are all parts of the automatic checks fixed to one version? | No. The actions and the go-quality workflow are fixed by commit. The rules of go-quality, its installer and the runner image can change. This is satisfactory while the checks do not publish a program. Examine it again at R4.2. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 22 are from 2026-12-27.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 24 are from 2026-12-27.

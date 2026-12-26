@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/mattjoyce/stiggle/internal/cli"
@@ -69,6 +70,10 @@ func TestUnknownCommand(t *testing.T) {
 	const warning = "stiggle: warning: unknown command \"unknown\". Run 'stiggle -h' for usage.\n"
 	checkRun(t, []string{"unknown"}, 0, "", warning)
 	checkRun(t, []string{"--strict", "unknown"}, 1, "", warning)
+
+	// A long argument is cut, so that the warning cannot fill an unread pipe.
+	cut := "stiggle: warning: unknown command \"" + strings.Repeat("x", 64) + "\". Run 'stiggle -h' for usage.\n"
+	checkRun(t, []string{strings.Repeat("x", 200_000)}, 0, "", cut)
 }
 
 func TestStrictPlacement(t *testing.T) {
