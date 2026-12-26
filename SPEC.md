@@ -1,6 +1,6 @@
 # Stiggle: Specification (Draft 6)
 
-Status: ready for build, stage 1. Language: ASD-STE100 Simplified Technical English.
+Status: ready for build. Language: ASD-STE100 Simplified Technical English.
 The name of the system is Stiggle. The name of the program is `stiggle`.
 This draft includes the results of the luminary panel review of 2026-12-26 (refer to `reviews/luminary-spec-2026-12-26/`).
 It also includes decisions 9 to 20 of 2026-12-27 (refer to section 15).
@@ -288,7 +288,7 @@ stiggle end
 2. When the user selects a group, a second row shows the tabs of that group.
 3. The first item in the second row is `all`. It shows the group view.
 4. When the user selects a tab that has no group, the page does not show a second row.
-5. In stages 1 and 2, there is no group view. The second row has no `all` item. When the user selects a group, the page shows the first tab of the group.
+5. Before rung R6, there is no group view. The second row has no `all` item. When the user selects a group, the page shows the first tab of the group.
 
 ### 10.2 Tab view
 
@@ -316,9 +316,9 @@ stiggle end
 
 The clock display is one small custom element. The library does not have one.
 
-### 10.4 Register sizes (stage 3)
+### 10.4 Register sizes (rung R6)
 
-This section is not part of stage 1. In stage 1, the server stores the `size` field and the page ignores it.
+This section is part of rung R6. Before that, the server stores the `size` field and the page ignores it.
 
 1. A writer can give a size to a register: `small`, `medium`, `large` or `wide`.
 2. The page makes cells by division of the register pane into halves. It divides the pane into a left half and a right half, then each half into a top half and a bottom half, and continues in this sequence.
@@ -429,62 +429,76 @@ Quality:
 
 Expected quantities: 10 to 30 tabs, a maximum of 32 registers in a tab, 500 log lines in a tab, 1 to 3 pages open.
 
-## 13. Build stages and acceptance tests
+## 13. The ladder and acceptance tests
 
-A stage is complete when its acceptance tests and the go-quality gate pass.
+The build is a ladder. Each rung ends at a stable stop: the program works, the go-quality gate passes, and the work can stop there.
+A card is one step in a rung. Card R2.3 is step 3 of rung R2.
 
-### Stage 1: server, client, log, basic widgets
+| Rung | The stable stop |
+|---|---|
+| R0 | An empty program that builds for each system. The widget library is tested. |
+| R1 | The server answers. `curl` can write and read. |
+| R2 | A script can send updates with the client. The client cannot stop the script. |
+| R3 | The page shows the updates. |
+| R4 | The data stays after a restart. A user can install the program. |
+| R5 | The page shows who works, who is silent and who waits for the user. |
+| R6 | Registers have sizes. A group has one view. |
+| R7 | Agents use Stiggle without help. |
 
-Contents: sections 4, 5, 6 (rules 1 to 3, 5 and 6), 7 to 9, 10.1 to 10.3, 10.7, 10.8 and 12, for the types `progress`, `counter`, `status` and `text`. Trend lines are part of stage 2.
+A rung is complete when the acceptance tests of its cards pass, the go-quality gate passes and a review is complete.
 
-1. `stiggle progress files 40/200` in an empty directory makes a tab with the directory name and a widget that shows 20 percent in less than 1 second.
-2. After `stiggle use a.b`, updates go to tab `b` in group `a`.
-3. An update with type `Progress Bar` for a new name is accepted as `text` and the reply contains a warning.
-4. An update that changes the type of a register is accepted and the reply contains a warning.
-5. A request that is not JSON gets code 400 with an example.
-6. With the server stopped, each client command ends in less than 2 seconds with exit code 0.
-7. After a server restart, all registers and log lines are there and the order of the widgets is the same.
-8. After the page loses its connection and connects again, it shows the same data as a new page.
-9. The page operates with no internet connection.
-10. 1000 lines sent through `stiggle pipe` in one second do not stop the server. The log shows a maximum of 20 lines for that second and one line with the number discarded.
-11. 200 `progress` commands, up to 200/200, sent through `stiggle pipe` in less than 1 second give a widget that shows 200/200.
-12. 100 `counter items inc` commands sent through `stiggle pipe` give the value 100.
-13. In a project with a `.stiggle` file, a command from a subdirectory and a command from the project directory have the same source.
-14. When tabs `a` and `a.b` exist, `/#a` opens tab `a`.
-15. An update with a tab name of 80 characters is accepted. The name is cut to 64 characters and the reply contains a warning.
-16. `stiggle serve` starts with no configuration file.
-17. With an unknown key in `stiggle.yaml`, the server does not start. The error shows the file and the line.
-18. With `STIGGLE_URL` set to text that is not a URL, each client command writes a warning and ends with exit code 0.
-19. When the system changes between dark and light, the page changes its theme. Each state has an icon or a name in both themes.
+### Rungs R0 to R4: server, client, log, basic widgets
 
-### Stage 2: time and attention
+Contents: sections 4, 5, 6 (rules 1 to 3, 5 and 6), 7 to 9, 10.1 to 10.3, 10.7, 10.8 and 12, for the types `progress`, `counter`, `status` and `text`. Trend lines are part of rung R5.
+
+- **T1.** `stiggle progress files 40/200` in an empty directory makes a tab with the directory name and a widget that shows 20 percent in less than 1 second.
+- **T2.** After `stiggle use a.b`, updates go to tab `b` in group `a`.
+- **T3.** An update with type `Progress Bar` for a new name is accepted as `text` and the reply contains a warning.
+- **T4.** An update that changes the type of a register is accepted and the reply contains a warning.
+- **T5.** A request that is not JSON gets code 400 with an example.
+- **T6.** With the server stopped, each client command ends in less than 2 seconds with exit code 0.
+- **T7.** After a server restart, all registers and log lines are there and the order of the widgets is the same.
+- **T8.** After the page loses its connection and connects again, it shows the same data as a new page.
+- **T9.** The page operates with no internet connection.
+- **T10.** 1000 lines sent through `stiggle pipe` in one second do not stop the server. The log shows a maximum of 20 lines for that second and one line with the number discarded.
+- **T11.** 200 `progress` commands, up to 200/200, sent through `stiggle pipe` in less than 1 second give a widget that shows 200/200.
+- **T12.** 100 `counter items inc` commands sent through `stiggle pipe` give the value 100.
+- **T13.** In a project with a `.stiggle` file, a command from a subdirectory and a command from the project directory have the same source.
+- **T14.** When tabs `a` and `a.b` exist, `/#a` opens tab `a`.
+- **T15.** An update with a tab name of 80 characters is accepted. The name is cut to 64 characters and the reply contains a warning.
+- **T16.** `stiggle serve` starts with no configuration file.
+- **T17.** With an unknown key in `stiggle.yaml`, the server does not start. The error shows the file and the line.
+- **T18.** With `STIGGLE_URL` set to text that is not a URL, each client command writes a warning and ends with exit code 0.
+- **T19.** When the system changes between dark and light, the page changes its theme. Each state has an icon or a name in both themes.
+
+### Rung R5: time and attention
 
 Contents: the types `timer` and `countdown`, section 6 (rules 4 and 7 to 9), section 10.6, trend lines.
 
-1. A started timer shows the same elapsed time on two computers with different clocks.
-2. `timer start` sent two times does not start the count again.
-3. A source that sends nothing for the stale time has dimmed registers with an age. The tab shows the stale number.
-4. A source with a `blocked` status does not become stale.
-5. After `stiggle end`, the registers of that source do not become stale.
-6. The three badge numbers have different colours and the group shows the sums.
-7. A source that sends an update after `stiggle end` can become stale again.
+- **T20.** A started timer shows the same elapsed time on two computers with different clocks.
+- **T21.** `timer start` sent two times does not start the count again.
+- **T22.** A source that sends nothing for the stale time has dimmed registers with an age. The tab shows the stale number.
+- **T23.** A source with a `blocked` status does not become stale.
+- **T24.** After `stiggle end`, the registers of that source do not become stale.
+- **T25.** The three badge numbers have different colours and the group shows the sums.
+- **T26.** A source that sends an update after `stiggle end` can become stale again.
 
-### Stage 3: sizes and group view
+### Rung R6: sizes and group view
 
 Contents: sections 10.4 and 10.5.
 
-1. The same registers give the same layout at each window dimension.
-2. A register with `--size wide` uses one half of the pane.
-3. Three registers with no size each use one eighth of the pane.
-4. The group view shows the register panes of all tabs in the group and no logs.
+- **T27.** The same registers give the same layout at each window dimension.
+- **T28.** A register with `--size wide` uses one half of the pane.
+- **T29.** Three registers with no size each use one eighth of the pane.
+- **T30.** The group view shows the register panes of all tabs in the group and no logs.
 
-### Stage 4: skill and hooks
+### Rung R7: skill and hooks
 
 Contents: section 11.
 
-1. A new agent session in a directory with no `.stiggle` file asks the user one time for the tab.
-2. A second session in the same directory does not ask.
-3. A session that stops sends the end message without an instruction from the user.
+- **T31.** A new agent session in a directory with no `.stiggle` file asks the user one time for the tab.
+- **T32.** A second session in the same directory does not ask.
+- **T33.** A session that stops sends the end message without an instruction from the user.
 
 ## 14. Out of scope
 
@@ -507,17 +521,17 @@ Contents: section 11.
 | 5 | What is the stale time? | 10 minutes. It is a setting. |
 | 6 | Do registers in state `ok` disappear automatically? | No. The user removes them. |
 | 7 | Where is the data stored? | SQLite, with memory as the read path. |
-| 8 | When is the halving layout built? | Stage 3. Stage 1 uses a grid of equal cells. |
+| 8 | When is the halving layout built? | Rung R6. Before that, the page uses a grid of equal cells. |
 | 9 | Can throttling lose the last value? | `pipe`: no. It holds the newest value, adds `inc` values and sends all at the end. `--every`: only for `progress` and `counter set`. A completed `progress` is always sent. |
 | 10 | What occurs when a source sends an update after `end`? | The end condition is removed. The source can become stale again. |
 | 11 | Which directory gives the default source its name? | The directory that contains the `.stiggle` file, not the work directory. Writers in one project share a source. A writer that must be separate sets `STIGGLE_SOURCE`. |
 | 12 | What does `/#a` open when tabs `a` and `a.b` exist? | Tab `a`. A link to a tab does not change its meaning. `/#a/` opens the group. |
-| 13 | Where is section 6 built? | Stage 1 records sources and the end message. Stage 2 shows stale registers. There is no group view before stage 3. |
+| 13 | Where is section 6 built? | Rung R1 records sources and the end message. Rung R5 shows stale registers. There is no group view before rung R6. |
 | 14 | What occurs when a name has more than 64 characters? | The server cuts the name and gives a warning. |
 | 15 | Does the page show the log level? | Yes, by colour, for `warn` and `error`. |
 | 16 | How does the server get its settings? | With Ashlar: option, environment variable, optional `stiggle.yaml`, default. An incorrect setting stops the start. |
 | 17 | What does the client do with an incorrect setting? | It writes a warning and ends with exit code 0. The `.stiggle` file stays one line of text. |
-| 18 | Which quality rules apply? | The go-quality gate must pass at the end of each stage. |
+| 18 | Which quality rules apply? | The go-quality gate must pass at the end of each rung. |
 | 19 | Which version of Ashlar? | A released version, first v0.4.0. Not a local copy. |
 | 20 | Which colours does the page use? | Trapped in Amber: Moonlight for dark, Golden Hour for light. The system setting selects the theme. |
 

@@ -4,7 +4,7 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status: design stage.** There is no code to install yet. [SPEC.md](SPEC.md) is the specification, and stage 1 is next. The commands below show the planned interface.
+> **Status: being built.** There is nothing to install yet. [SPEC.md](SPEC.md) is the specification, and the build is on rung R0 of the ladder below. The commands below show the planned interface.
 
 ## How it will work
 
@@ -34,16 +34,22 @@ stiggle end                                      # this writer is finished
 
 The planned server has no authentication and listens on all network interfaces by default. It is for a trusted home network. Do not expose it to the internet. See [SECURITY.md](SECURITY.md).
 
-## Build stages
+## The ladder
 
-| Stage | Contents |
+The build is a ladder. Each rung ends at a stable stop, where the program works and its checks pass.
+
+| Rung | The stable stop |
 |---|---|
-| 1 | Server, client, log and basic widgets |
-| 2 | Timers, stale values, badges and trend lines |
-| 3 | Widget sizes and group view |
-| 4 | Agent skill and hooks |
+| R0 | An empty program that builds everywhere |
+| R1 | The server answers |
+| R2 | Scripts can report |
+| R3 | The page shows live work |
+| R4 | It survives a restart and can be installed |
+| R5 | Timers, stale values, trend lines and badges |
+| R6 | Widget sizes and the group view |
+| R7 | Agents use it without help |
 
-The acceptance tests for each stage are in [section 13 of the specification](SPEC.md#13-build-stages-and-acceptance-tests). The design reviews are in [reviews/](reviews/).
+The acceptance tests are in [section 13 of the specification](SPEC.md#13-the-ladder-and-acceptance-tests). The design reviews are in [reviews/](reviews/).
 
 ## License
 
