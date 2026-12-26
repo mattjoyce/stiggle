@@ -3,7 +3,7 @@
 Status: ready for build, stage 1. Language: ASD-STE100 Simplified Technical English.
 The name of the system is Stiggle. The name of the program is `stiggle`.
 This draft includes the results of the luminary panel review of 2026-12-26 (refer to `reviews/luminary-spec-2026-12-26/`).
-It also includes decisions 9 to 19 of 2026-12-27 (refer to section 15).
+It also includes decisions 9 to 20 of 2026-12-27 (refer to section 15).
 
 ## 1. Purpose
 
@@ -347,6 +347,28 @@ This section is not part of stage 1. In stage 1, the server stores the `size` fi
 4. The user can remove a register, the log of a tab, or a full tab from the page.
 5. A group disappears when its last tab is removed.
 
+### 10.8 Colours
+
+The colours come from the Trapped in Amber themes (`github.com/mattjoyce/trapped-in-amber`). The dark theme is Moonlight. The light theme is Golden Hour.
+
+| Use | Dark | Light |
+|---|---|---|
+| Background | `#0a1017` | `#f4e8c7` |
+| Text | `#ffd9a0` | `#2b1d10` |
+| Names and accents | `#f0a020` | `#6b3d16` |
+| State `running` | `#6b9fff` | `#34496e` |
+| State `ok` | `#a8c46b` | `#5f6524` |
+| State `warn`, log level `warn` | `#ffd700` | `#8a5b00` |
+| State `error`, log level `error` | `#ff7832` | `#a5380f` |
+| State `blocked` | `#ff7fa8` | `#8a3a52` |
+| State `idle` | `#7a9ea8` | `#3d5f5e` |
+
+1. The page uses the dark or the light theme as the operating system or the browser specifies.
+2. Colour is not the only sign of a state. Each state also has its own icon or its name in text.
+3. Each colour in the table has a contrast ratio of 4.5 or more against the background.
+4. The page sets the colours in one place, as CSS custom properties. The API does not contain colours.
+5. The light colour for `warn` is from the theme Crack of Dawn, because the yellow of Golden Hour does not obey rule 3.
+
 ## 11. Agent skill
 
 A skill tells an agent how to use Stiggle. The skill must contain these instructions:
@@ -413,7 +435,7 @@ A stage is complete when its acceptance tests and the go-quality gate pass.
 
 ### Stage 1: server, client, log, basic widgets
 
-Contents: sections 4, 5, 6 (rules 1 to 3, 5 and 6), 7 to 9, 10.1 to 10.3, 10.7 and 12, for the types `progress`, `counter`, `status` and `text`. Trend lines are part of stage 2.
+Contents: sections 4, 5, 6 (rules 1 to 3, 5 and 6), 7 to 9, 10.1 to 10.3, 10.7, 10.8 and 12, for the types `progress`, `counter`, `status` and `text`. Trend lines are part of stage 2.
 
 1. `stiggle progress files 40/200` in an empty directory makes a tab with the directory name and a widget that shows 20 percent in less than 1 second.
 2. After `stiggle use a.b`, updates go to tab `b` in group `a`.
@@ -433,6 +455,7 @@ Contents: sections 4, 5, 6 (rules 1 to 3, 5 and 6), 7 to 9, 10.1 to 10.3, 10.7 a
 16. `stiggle serve` starts with no configuration file.
 17. With an unknown key in `stiggle.yaml`, the server does not start. The error shows the file and the line.
 18. With `STIGGLE_URL` set to text that is not a URL, each client command writes a warning and ends with exit code 0.
+19. When the system changes between dark and light, the page changes its theme. Each state has an icon or a name in both themes.
 
 ### Stage 2: time and attention
 
@@ -496,5 +519,6 @@ Contents: section 11.
 | 17 | What does the client do with an incorrect setting? | It writes a warning and ends with exit code 0. The `.stiggle` file stays one line of text. |
 | 18 | Which quality rules apply? | The go-quality gate must pass at the end of each stage. |
 | 19 | Which version of Ashlar? | A released version, first v0.4.0. Not a local copy. |
+| 20 | Which colours does the page use? | Trapped in Amber: Moonlight for dark, Golden Hour for light. The system setting selects the theme. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 19 are from 2026-12-27.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 20 are from 2026-12-27.
