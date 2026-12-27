@@ -241,7 +241,7 @@ func TestReadStateShape(t *testing.T) {
 func TestReadEncodeErrorLeavesNoHalfReply(t *testing.T) {
 	t.Parallel()
 	recorder := httptest.NewRecorder()
-	readReply(recorder, http.StatusOK, []float64{1, math.NaN()})
+	reply(recorder, http.StatusOK, []float64{1, math.NaN()})
 	body := readObject(t, recorder.Body.String())
 	if recorder.Code != http.StatusInternalServerError || body["ok"] != false || body["error"] == "" {
 		t.Errorf("%d %q", recorder.Code, recorder.Body)

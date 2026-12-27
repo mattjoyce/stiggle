@@ -1,12 +1,9 @@
-// Package api exposes the Stiggle hub over HTTP.
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"strings"
 
@@ -51,11 +48,7 @@ func New(h *hub.Hub) http.Handler {
 		return h.Log(r.PathValue("tab"), input)
 	}))
 	mux.HandleFunc("POST "+endPath, writeEndpoint(func(r *http.Request, b *writeBody) ([]string, error) {
-		source, err := b.source()
-		if err != nil {
-			return nil, err
-		}
-		return h.End(r.PathValue("tab"), source)
+		return h.End(r.PathValue("tab"), b.optionalString("source"))
 	}))
 	mux.HandleFunc("DELETE "+registerPath, writeEndpoint(func(r *http.Request, _ *writeBody) ([]string, error) {
 		return h.RemoveRegister(r.PathValue("tab"), r.PathValue("name"))
@@ -66,7 +59,7 @@ func New(h *hub.Hub) http.Handler {
 	mux.HandleFunc("DELETE "+tabPath, writeEndpoint(func(r *http.Request, _ *writeBody) ([]string, error) {
 		return h.RemoveTab(r.PathValue("tab"))
 	}))
-	// Register the read routes here with registerReads(mux, h).
+	registerReads(mux, h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		serveAPI(mux, w, r)
 	})
@@ -78,17 +71,12 @@ func serveAPI(mux *http.ServeMux, w http.ResponseWriter, r *http.Request) {
 	// ServeMux redirects unclean paths. Reject them before the redirect
 	// without treating escaped slashes or dots as path separators.
 	if escaped != cleaned && (cleaned == "/" || escaped != cleaned+"/") {
-		unknownWritePath(w)
+		unknownPath(w)
 		return
 	}
-	candidate := slashProbe(r, escaped)
-	handler, pattern := mux.Handler(candidate)
+	handler, pattern := mux.Handler(r)
 	if pattern != "" {
-		if candidate == r {
-			mux.ServeHTTP(w, r) // Populate PathValue for the matched route.
-		} else {
-			serveSlashPath(handler, pattern, w, r, escaped)
-		}
+		mux.ServeHTTP(w, r) // Populate PathValue for the matched route.
 		return
 	}
 	// Only the mux's built-in 404/405 handlers have an empty pattern.
@@ -96,56 +84,14 @@ func serveAPI(mux *http.ServeMux, w http.ResponseWriter, r *http.Request) {
 	handler.ServeHTTP(miss, r)
 	if allow := miss.Header().Get("Allow"); allow != "" {
 		w.Header().Set("Allow", allow)
-		rejectWrite(w, http.StatusMethodNotAllowed, "Use an HTTP method listed in Allow for this path.", allowedExample(mux, candidate, allow))
+		rejectRequest(w, http.StatusMethodNotAllowed, "Use an HTTP method listed in Allow for this path.", allowedExample(mux, r, allow))
 		return
 	}
-	unknownWritePath(w)
+	unknownPath(w)
 }
 
-// ServeMux mistakes a segment that decodes to "/" for a trailing slash.
-// Mask those segments only for route lookup, then bind the original names.
-func slashProbe(r *http.Request, escaped string) *http.Request {
-	if !strings.Contains(escaped, "%2F") && !strings.Contains(escaped, "%2f") {
-		return r
-	}
-	segments := strings.Split(escaped, "/")
-	changed := false
-	for i, segment := range segments {
-		if strings.EqualFold(segment, "%2f") {
-			segments[i] = "%252F"
-			changed = true
-		}
-	}
-	if !changed {
-		return r
-	}
-	candidate := *r
-	u := *r.URL
-	u.RawPath = strings.Join(segments, "/")
-	u.Path, _ = url.PathUnescape(u.RawPath) // The path was already validated by net/http.
-	candidate.URL = &u
-	return &candidate
-}
-
-func serveSlashPath(handler http.Handler, pattern string, w http.ResponseWriter, r *http.Request, escaped string) {
-	_, template, _ := strings.Cut(pattern, " ")
-	if writeExamples[pattern] == "" {
-		unknownWritePath(w)
-		return
-	}
-	parts := strings.Split(escaped, "/")
-	for i, part := range strings.Split(template, "/") {
-		if strings.HasPrefix(part, "{") {
-			value, _ := url.PathUnescape(parts[i])
-			r.SetPathValue(part[1:len(part)-1], value)
-		}
-	}
-	r.Pattern = pattern
-	handler.ServeHTTP(w, r)
-}
-
-func unknownWritePath(w http.ResponseWriter) {
-	rejectWrite(w, http.StatusNotFound, "Unknown API path. Send a request to a path like the example.", writeExamples["PUT "+registerPath])
+func unknownPath(w http.ResponseWriter) {
+	rejectRequest(w, http.StatusNotFound, "Unknown API path. Send a request to a path like the example.", writeExamples["PUT "+registerPath])
 }
 
 type routeMiss http.Header
@@ -180,7 +126,7 @@ func writeEndpoint(action writeAction) http.HandlerFunc {
 			example = body.registerExample()
 		}
 		if err != nil {
-			rejectWrite(w, http.StatusBadRequest, err.Error(), example)
+			rejectRequest(w, http.StatusBadRequest, err.Error(), example)
 			return
 		}
 		warnings, err := action(r, &body)
@@ -190,7 +136,7 @@ func writeEndpoint(action writeAction) http.HandlerFunc {
 				status = http.StatusServiceUnavailable
 			}
 			// The action can return a decode error, *state.RejectedError or hub.ErrClosed.
-			rejectWrite(w, status, err.Error(), example)
+			rejectRequest(w, status, err.Error(), example)
 			return
 		}
 		body.warn(warnings...)
@@ -198,29 +144,19 @@ func writeEndpoint(action writeAction) http.HandlerFunc {
 		if body.omitted {
 			body.warnings = append(body.warnings, "More warnings were omitted, so send only the fields for this request.")
 		}
-		writeReply(w, http.StatusOK, struct {
+		reply(w, http.StatusOK, struct {
 			OK       bool     `json:"ok"`
 			Warnings []string `json:"warnings"`
 		}{true, body.warnings})
 	}
 }
 
-func rejectWrite(w http.ResponseWriter, status int, message, example string) {
-	writeReply(w, status, struct {
+func rejectRequest(w http.ResponseWriter, status int, message, example string) {
+	reply(w, status, struct {
 		OK      bool   `json:"ok"`
 		Error   string `json:"error"`
 		Example string `json:"example"`
 	}{false, message, example})
-}
-
-func writeReply(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	encoder := json.NewEncoder(w)
-	encoder.SetEscapeHTML(false)
-	// Replies contain only strings and booleans. An encoding error means
-	// the connection can no longer accept the response.
-	_ = encoder.Encode(value)
 }
 
 func missingField(field string) error {

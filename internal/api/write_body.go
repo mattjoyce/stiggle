@@ -119,6 +119,9 @@ func (b *writeBody) register() (state.Update, error) {
 	default:
 		b.warn(fmt.Sprintf("The register type %s was stored as text, so send progress, counter, status or text next time.", fieldQuote(kind)))
 		input = state.SetText{Value: string(b.raw)}
+		source, size := b.optionalString("source"), b.optionalString("size")
+		b.fields = nil // The text contains all fields, so none is ignored.
+		return state.Update{Source: source, Size: size, Input: input}, nil
 	}
 	return state.Update{Source: b.optionalString("source"), Size: b.optionalString("size"), Input: input}, err
 }
@@ -144,7 +147,7 @@ func (b *writeBody) registerInput(kind string) (state.Input, error) {
 }
 
 func (b *writeBody) counter() (state.Input, error) {
-	set, err := b.number("set", false)
+	set, err := b.counterNumber("set")
 	if err != nil {
 		return nil, err
 	}
@@ -154,21 +157,22 @@ func (b *writeBody) counter() (state.Input, error) {
 		}
 		return state.SetCounter{Value: *set}, nil
 	}
-	inc, err := b.number("inc", false)
+	inc, err := b.counterNumber("inc")
 	return state.IncCounter{By: inc}, err
+}
+
+// counterNumber reads an optional number. If the field is there, it must be a
+// number: to ignore it would add 1, which the writer did not ask for.
+func (b *writeBody) counterNumber(field string) (*float64, error) {
+	if b.fields[field] == nil {
+		return nil, nil
+	}
+	return b.number(field, true)
 }
 
 func (b *writeBody) log() (state.LogInput, error) {
 	text, err := b.requiredText("text")
 	return state.LogInput{Text: text, Source: b.optionalString("source"), Level: b.optionalString("level")}, err
-}
-
-func (b *writeBody) source() (string, error) {
-	source, err := b.requiredString("source")
-	if err == nil && source == "" {
-		err = missingField("source")
-	}
-	return source, err
 }
 
 func (b *writeBody) requiredString(field string) (string, error) {

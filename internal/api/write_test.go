@@ -208,17 +208,16 @@ func TestRejectionsAndReplayExamples(t *testing.T) {
 		{"overflow", "PUT", itemPath, `{"type":"progress","value":1e999}`, "finite JSON number", "progress"},
 		{"quoted overflow", "PUT", itemPath, `{"type":"progress","value":"1e999"}`, "finite JSON number", "progress"},
 		{"NaN", "PUT", itemPath, `{"type":"counter","inc":"NaN"}`, "finite JSON number", "counter"},
+		{"null set", "PUT", itemPath, `{"type":"counter","set":null}`, "\"set\" field", "counter"},
+		{"boolean inc", "PUT", itemPath, `{"type":"counter","inc":true}`, "\"inc\" field", "counter"},
 		{"infinity", "PUT", itemPath, `{"type":"counter","set":"Infinity"}`, "finite JSON number", "counter"},
 		{"invalid state", "PUT", itemPath, `{"type":"status","state":"<bad>"}`, "idle, running, ok, warn, error, blocked", "status"},
 		{"bad name", "PUT", "/api/tabs/%2E/reg/item", `{"type":"text","value":"hello"}`, "empty after correction", "text"},
 		{"missing log text", "POST", "/api/tabs/example/log", "{}", "\"text\" field is missing", ""},
 		{"trailing log data", "POST", "/api/tabs/example/log", `{"text":"hello"}1`, "after the JSON object", ""},
-		{"empty end", "POST", "/api/tabs/example/end", "", "\"source\" field is missing", ""},
-		{"null end source", "POST", "/api/tabs/example/end", `{"source":null}`, "\"source\" field is missing", ""},
-		{"bad end source", "POST", "/api/tabs/example/end", `{"source":true}`, "JSON string", ""},
 		{"bad register delete", "DELETE", "/api/tabs/example/reg/%2E%2E", "", "empty after correction", ""},
 		{"bad log delete", "DELETE", "/api/tabs/%2E%2E/log", "", "empty after correction", ""},
-		{"bad tab delete", "DELETE", "/api/tabs/%2F", "", "empty after correction", ""},
+		{"bad tab delete", "DELETE", "/api/tabs/%2E", "", "empty after correction", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -326,4 +325,27 @@ func TestBodyAndWarningLimits(t *testing.T) {
 		t.Fatalf("unbounded or HTML-escaped warnings: %s", raw)
 	}
 	wantWarning(t, response.Warnings, "More warnings were omitted")
+}
+
+// SPEC.md section 6 rule 2 also applies to an end message.
+func TestEndWithoutSource(t *testing.T) {
+	t.Parallel()
+	f := startAPI(t)
+	f.accepted(t, http.MethodPost, "/api/tabs/example/log", `{"text":"hello"}`)
+	for _, body := range []string{"", "{}", `{"source":null}`} {
+		wantWarning(t, f.accepted(t, http.MethodPost, "/api/tabs/example/end", body), `"unknown"`)
+	}
+	if sources := f.hub.Snapshot().Tabs[0].Sources; len(sources) != 1 || !sources[0].Ended {
+		t.Errorf("sources = %+v, want one that ended", sources)
+	}
+}
+
+// The text of an unknown type contains all fields, so none of them is ignored.
+func TestUnknownTypeIgnoresNoField(t *testing.T) {
+	t.Parallel()
+	f := startAPI(t)
+	warnings := f.accepted(t, http.MethodPut, itemPath, `{"type":"Progress Bar","value":40,"source":"worker"}`)
+	if len(warnings) != 1 {
+		t.Errorf("warnings = %q, want only the one about the type", warnings)
+	}
 }

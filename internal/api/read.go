@@ -26,10 +26,10 @@ func registerReads(mux *http.ServeMux, h *hub.Hub) {
 
 func registerReadsTimed(mux *http.ServeMux, h *hub.Hub, timing streamTiming) {
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, _ *http.Request) {
-		readReply(w, http.StatusOK, h.Snapshot())
+		reply(w, http.StatusOK, h.Snapshot())
 	})
 	mux.HandleFunc("GET /api/tabs", func(w http.ResponseWriter, _ *http.Request) {
-		readReply(w, http.StatusOK, h.TabNames())
+		reply(w, http.StatusOK, h.TabNames())
 	})
 	mux.HandleFunc("GET /api/stream", func(w http.ResponseWriter, r *http.Request) {
 		streamEvents(w, r, h, timing)
@@ -42,9 +42,9 @@ type readFailure struct {
 	Error string `json:"error"`
 }
 
-// readReply sends value as JSON. It encodes all of it first, so that an error
+// reply sends value as JSON. It encodes all of it first, so that an error
 // cannot leave half a reply.
-func readReply(w http.ResponseWriter, status int, value any) {
+func reply(w http.ResponseWriter, status int, value any) {
 	var body bytes.Buffer
 	if err := readEncode(&body, value); err != nil {
 		status = http.StatusInternalServerError
@@ -75,7 +75,7 @@ func streamEvents(w http.ResponseWriter, r *http.Request, h *hub.Hub, timing str
 	// the state misses nothing.
 	sub, err := h.Subscribe()
 	if err != nil {
-		readReply(w, http.StatusServiceUnavailable, readFailure{Error: err.Error()})
+		reply(w, http.StatusServiceUnavailable, readFailure{Error: err.Error()})
 		return
 	}
 	defer sub.Close()

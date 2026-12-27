@@ -1,0 +1,177 @@
+package serve_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mattjoyce/stiggle/internal/serve"
+	"github.com/mattjoyce/stiggle/internal/settings"
+)
+
+func noEnv(string) (string, bool) { return "", false }
+
+// start runs the server on a free port and gives its address. stop ends it
+// and gives the error of Run.
+func start(t *testing.T, args ...string) (address string, stop func() error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	reader, writer := io.Pipe()
+	result := make(chan error, 1)
+	workDir := t.TempDir()
+	go func() {
+		err := serve.Run(ctx, append([]string{"--addr", "127.0.0.1:0"}, args...), noEnv, workDir, writer)
+		_ = writer.Close()
+		result <- err
+	}()
+	line, err := bufio.NewReader(reader).ReadString('\n')
+	if err != nil {
+		cancel()
+		t.Fatalf("the server did not start: %v", <-result)
+	}
+	address = regexp.MustCompile(`http://[0-9.:]*[0-9]`).FindString(line)
+	stop = func() error {
+		cancel()
+		select {
+		case err := <-result:
+			return err
+		case <-time.After(3 * time.Second):
+			return errors.New("the server did not stop in 3 seconds")
+		}
+	}
+	return address, stop
+}
+
+func send(t *testing.T, method, url, body string, header http.Header) (int, map[string]any) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, values := range header {
+		request.Header[key] = values
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	var reply map[string]any
+	if err := json.NewDecoder(response.Body).Decode(&reply); err != nil {
+		t.Fatalf("%s %s: reply is not a JSON object: %v", method, url, err)
+	}
+	return response.StatusCode, reply
+}
+
+// Acceptance test T16, the examples of SPEC.md section 8.1, and --stale.
+func TestServeAnswers(t *testing.T) {
+	t.Parallel()
+	address, stop := start(t, "--stale", "90s")
+	for _, example := range [][3]string{
+		{"PUT", "/api/tabs/anam.ingest/reg/files", `{"type": "progress", "value": 40, "total": 200, "source": "ingest-agent"}`},
+		{"PUT", "/api/tabs/anam.ingest/reg/state", `{"type": "status", "state": "blocked", "text": "Schema decision necessary", "source": "ingest-agent"}`},
+		{"POST", "/api/tabs/anam.ingest/log", `{"text": "Parsed batch 4", "source": "ingest-agent"}`},
+		{"POST", "/api/tabs/anam.ingest/end", `{"source": "ingest-agent"}`},
+	} {
+		code, reply := send(t, example[0], address+example[1], example[2], nil)
+		warnings, _ := reply["warnings"].([]any)
+		if code != http.StatusOK || reply["ok"] != true || len(warnings) != 0 {
+			t.Errorf("%s %s = %d %v, want 200 with no warnings", example[0], example[1], code, reply)
+		}
+	}
+	_, state := send(t, "GET", address+"/api/state", "", nil)
+	if state["stale_seconds"] != 90.0 {
+		t.Errorf("stale_seconds = %v, want 90", state["stale_seconds"])
+	}
+	if tabs, _ := state["tabs"].([]any); len(tabs) != 1 {
+		t.Errorf("tabs = %v, want one tab", state["tabs"])
+	}
+	if err := stop(); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+}
+
+func TestOpenStreamDoesNotHoldTheStop(t *testing.T) {
+	t.Parallel()
+	address, stop := start(t)
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address+"/api/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if err := stop(); err != nil {
+		t.Errorf("stop with an open stream: %v", err)
+	}
+	if _, err := io.ReadAll(response.Body); err != nil {
+		t.Errorf("the stream did not end cleanly: %v", err)
+	}
+}
+
+// Another web site must not write through the user's browser. The page of
+// Stiggle, and programs, can write.
+func TestOnlyOwnPageCanWrite(t *testing.T) {
+	t.Parallel()
+	address, stop := start(t)
+	defer func() { _ = stop() }()
+	for origin, want := range map[string]int{
+		"http://other.example": http.StatusForbidden,
+		address:                http.StatusOK,
+		"":                     http.StatusOK,
+	} {
+		header := http.Header{}
+		if origin != "" {
+			header.Set("Origin", origin)
+		}
+		code, reply := send(t, "POST", address+"/api/tabs/t/log", `{"text": "x", "source": "s"}`, header)
+		if code != want || reply["ok"] != (want == http.StatusOK) {
+			t.Errorf("write with origin %q = %d %v, want %d", origin, code, reply, want)
+		}
+	}
+}
+
+func TestStartFailures(t *testing.T) {
+	t.Parallel()
+	address, stop := start(t)
+	defer func() { _ = stop() }()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "stiggle.yaml"), []byte("stale: 1m\ncolour: blue\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, workDir string
+		args          []string
+		want          []string
+	}{
+		{"T17 unknown key", dir, nil, []string{"stiggle.yaml:2:", "colour"}},
+		{"missing file", t.TempDir(), []string{"--config", "missing.yaml"}, []string{"missing.yaml"}},
+		{"address in use", t.TempDir(), []string{"--addr", strings.TrimPrefix(address, "http://")}, []string{"cannot listen", "--addr"}},
+	} {
+		err := serve.Run(t.Context(), tc.args, noEnv, tc.workDir, io.Discard)
+		if err == nil {
+			t.Errorf("%s: the server started", tc.name)
+			continue
+		}
+		for _, part := range tc.want {
+			if !strings.Contains(err.Error(), part) {
+				t.Errorf("%s: error %q does not contain %q", tc.name, err, part)
+			}
+		}
+	}
+	if err := serve.Run(t.Context(), []string{"--help"}, noEnv, dir, io.Discard); !errors.Is(err, settings.ErrHelp) {
+		t.Errorf("--help gave %v, want ErrHelp", err)
+	}
+}
