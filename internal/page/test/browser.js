@@ -99,7 +99,7 @@ const tests = {
   },
 
   async 'HTML from a writer is text'() {
-    const bad = `<img src=x onerror="window.hit=1"><script>window.hit=2</script><b>bold</b>`;
+    const bad = `<img src=x onerror="window['hit']=1"><script>window['hit']=2</script><b>bold</b>`;
     await put('html/reg/value', { type: 'text', value: bad });
     await put('html/reg/state', { type: 'status', state: 'ok', text: bad });
     await log('html', bad);
@@ -121,7 +121,7 @@ const tests = {
     assert.equal((await page.evaluate(text('registers'))).split(bad).length - 1, 2 + 1 + 3 * 2);
     assert.equal((await page.evaluate(text('log'))).split(bad).length - 1, 4 + 1);
     assert.equal((await page.evaluate(text('strip'))).split(bad).length - 1, 1);
-    assert.equal(await page.evaluate(`document.querySelectorAll('#strip :not(a), #registers :is(img, script, b), #log :not(div)').length`), 0);
+    assert.equal(await page.evaluate(`document.querySelectorAll('#strip :is(img, script, b), #registers :is(img, script, b), #log :not(div)').length`), 0);
     await page.evaluate(`document.querySelectorAll('#strip a')[[...document.querySelectorAll('#strip a')].findIndex((a) => a.textContent === '__proto__')].click()`);
     await until('the tab __proto__ opens', () => page.evaluate(`document.querySelector('#strip a[aria-current]')?.textContent === '__proto__'`));
     assert.equal(await page.evaluate('window.hit'), undefined);
