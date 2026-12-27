@@ -32,6 +32,16 @@ const (
 	maxWarnings = 20       // More than the server sends.
 )
 
+// DownError means that no Stiggle server answered. All other errors are about
+// one command, and the next command can be satisfactory.
+type DownError struct{ message string }
+
+func (e *DownError) Error() string { return e.message }
+
+func down(format string, args ...any) error {
+	return &DownError{message: fmt.Sprintf(format, args...)}
+}
+
 // Client sends commands to one server. It uses its connection again. It is safe
 // for concurrent use.
 type Client struct {
@@ -182,7 +192,7 @@ func addFields(fields map[string]any, cmd update.Command) {
 func (c *Client) do(ctx context.Context, method string, path []string, body []byte) (int, []byte, error) {
 	if (c.base.Scheme != "http" && c.base.Scheme != "https") || c.base.Host == "" {
 		// The text is not shown, because it can contain a password.
-		return 0, nil, errors.New("the server address is not a correct URL. Set STIGGLE_URL, for example to http://localhost:8470")
+		return 0, nil, down("the server address is not a correct URL. Set STIGGLE_URL, for example to http://localhost:8470")
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.limit)
 	defer cancel()
@@ -218,16 +228,16 @@ func (c *Client) do(ctx context.Context, method string, path []string, body []by
 // failed describes a request that got no reply.
 func (c *Client) failed(err error, connected bool) error {
 	if errors.Is(err, context.Canceled) {
-		return fmt.Errorf("the request to %s was stopped before the reply", c.address())
+		return down("the request to %s was stopped before the reply", c.address())
 	}
 	if !connected {
-		return fmt.Errorf("cannot reach the server at %s (%s). Start it with 'stiggle serve' or set STIGGLE_URL", c.address(), c.reason(err))
+		return down("cannot reach the server at %s (%s). Start it with 'stiggle serve' or set STIGGLE_URL", c.address(), c.reason(err))
 	}
 	reason := "the connection broke or the reply is not HTTP"
 	if isTimeout(err) {
 		reason = c.reason(err)
 	}
-	return fmt.Errorf("no full reply from %s (%s). Examine the server, or set STIGGLE_URL if a different program uses that port",
+	return down("no full reply from %s (%s). Examine the server, or set STIGGLE_URL if a different program uses that port",
 		c.address(), reason)
 }
 
@@ -257,19 +267,15 @@ func (c *Client) reason(err error) string {
 // refused describes a reply that does not accept the request.
 func (c *Client) refused(status int, raw []byte) error {
 	var reply struct {
-		OK      *bool  `json:"ok"`
-		Error   string `json:"error"`
-		Example string `json:"example"`
+		OK    *bool  `json:"ok"`
+		Error string `json:"error"`
 	}
 	if json.Unmarshal(raw, &reply) != nil || reply.OK == nil || *reply.OK || reply.Error == "" || status == http.StatusOK {
-		return fmt.Errorf("the reply from %s (code %d) is not from Stiggle. Perhaps a different program uses that port. Set STIGGLE_URL to the address of 'stiggle serve'",
+		return down("the reply from %s (code %d) is not from Stiggle. Perhaps a different program uses that port. Set STIGGLE_URL to the address of 'stiggle serve'",
 			c.address(), status)
 	}
-	message := "the server rejected the request: " + strings.TrimRight(clean(reply.Error), ".")
-	if example := clean(reply.Example); example != "" {
-		message += ". Example: " + example
-	}
-	return errors.New(message)
+	// The example of the server is an HTTP request. It would not help here.
+	return errors.New("the server rejected the update: " + clean(reply.Error))
 }
 
 // address is the URL of the server without its user name and password.

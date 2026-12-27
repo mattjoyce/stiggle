@@ -4,7 +4,7 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status: being built.** There is no release yet. [SPEC.md](SPEC.md) is the specification. Rung R1 of the ladder below is complete: `stiggle serve` operates, and `curl` can write and read. The data is in memory only. The page and the client commands below are the planned interface.
+> **Status: being built.** There is no release yet. [SPEC.md](SPEC.md) is the specification. Rungs R1 and R2 of the ladder below are complete: `stiggle serve` operates, and scripts can report with the commands below. The data is in memory only, and there is no page yet: read the state with `curl localhost:8470/api/state`.
 
 ## How it will work
 
@@ -16,6 +16,15 @@ stiggle progress files 40/200                    # a progress bar
 stiggle status state blocked "Need a decision"   # a coloured flag
 stiggle log "Parsed batch 4"                     # a line in the tab's log
 stiggle end                                      # this writer is finished
+```
+
+In a loop, start one process and send it the commands. It never holds the loop:
+
+```bash
+for i in $(seq 200); do
+  do_work "$i"
+  echo "progress files $i/200"
+done | stiggle pipe
 ```
 
 - **Tabs** hold one topic each. `pipeline.ingest` is tab `ingest` in group `pipeline`.
@@ -32,7 +41,7 @@ stiggle end                                      # this writer is finished
 
 ## Security
 
-The planned server has no authentication and listens on all network interfaces by default. It is for a trusted home network. Do not expose it to the internet. See [SECURITY.md](SECURITY.md).
+The server has no authentication and listens on all network interfaces by default. It is for a trusted home network. Do not expose it to the internet. See [SECURITY.md](SECURITY.md).
 
 ## The ladder
 

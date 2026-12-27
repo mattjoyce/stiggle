@@ -38,7 +38,8 @@ func TestClosedOutputDoesNotStopTheWriter(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(os.Args[0], tc.args...)
-			cmd.Env = append(os.Environ(), runMainEnv+"=1")
+			// Port 1 has no server. A test must not write to the server of a user.
+			cmd.Env = append(os.Environ(), runMainEnv+"=1", "STIGGLE_URL=http://127.0.0.1:1")
 			cmd.Stdout, cmd.Stderr = writer, writer
 			if err := cmd.Run(); err != nil {
 				t.Errorf("stiggle %q with closed output: %v, want exit code 0", tc.args, err)

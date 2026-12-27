@@ -206,7 +206,7 @@ func TestRejectedUpdate(t *testing.T) {
 	t.Parallel()
 	c := newClient(t, newStiggle(t, "").URL, patience)
 	_, err := c.Send(t.Context(), update.Command{Verb: update.Status, Tab: "t", Name: "n", State: "odd"})
-	if err == nil || !strings.Contains(err.Error(), "blocked") || !strings.Contains(err.Error(), `Example: PUT /api/tabs/example/reg/item {"type":"status"`) {
+	if err == nil || !strings.Contains(err.Error(), "blocked") || strings.Contains(err.Error(), "PUT") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -406,7 +406,7 @@ func TestStrangeReplies(t *testing.T) {
 		"empty":          {200, "", "is not from Stiggle"},
 		"not found":      {404, "404 page not found", "(code 404) is not from Stiggle"},
 		"foreign 400":    {400, `{"error":"x"}`, "is not from Stiggle"},
-		"closed":         {503, `{"ok":false,"error":"The server stops."}`, "rejected the request: The server stops"},
+		"closed":         {503, `{"ok":false,"error":"The server stops."}`, "rejected the update: The server stops"},
 		"terminal codes": {400, `{"ok":false,"error":"a\u001b[2J\u202e\nb` + strings.Repeat("x", 9000) + `","example":"c\u0007"}`, "a[2J bxx"},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

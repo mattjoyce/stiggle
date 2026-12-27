@@ -263,6 +263,11 @@ Options for all update commands: `--tab <tab>`, `--source <name>`, `--size <size
 
 An option can be at any position before `--`. The client reads all that comes after `--` as text. When a script sends text from a variable, it puts `--` before the text. Example: `stiggle log -- "$MESSAGE"`. The same rule applies to each line of `pipe`.
 
+1. A word that starts with `--` and is not an option is sent as text with a warning, if the command has text. In all other places it is an error and nothing is sent.
+2. The option `--tab` or `--source` without a value is an error. An incorrect value of a different option is ignored with a warning.
+3. In a line of `pipe`, quotes divide words as in a shell. After `--`, the rest of the line is sent exactly as it is written. The client does not expand variables.
+4. `-h` directly after the command shows the help.
+
 Examples:
 
 ```
@@ -282,17 +287,19 @@ stiggle end
 5. The project directory is the directory that contains the nearest `.stiggle` file in or above the work directory. If there is no such file, it is the work directory.
 6. Writers in the same project directory on the same computer use the same source. A writer that must be separate sets `STIGGLE_SOURCE`.
 7. The client reads the server address from the environment variable `STIGGLE_URL`. The default is `http://localhost:8470`.
-8. If the server address is not a correct URL, the client writes a warning and sends nothing. The exit code obeys section 9.3.
+8. A name that the client makes from a directory or a computer is corrected without a warning. If no character is left, the name is `unnamed`.
+9. The nearest `.stiggle` entry ends the search, also when it cannot be used. The client then writes a warning and uses the name of the work directory.
+10. If the server address is not a correct URL, the client writes a warning and sends nothing. The exit code obeys section 9.3.
 
 ### 9.3 Failure and rate
 
-1. The client waits a maximum of 1 second for the server.
+1. The client waits a maximum of 1 second for the server. A command other than `pipe` always ends in 1.5 seconds.
 2. The client always ends with exit code 0, also when the server does not answer or rejects the update.
 3. The client writes warnings and errors from the server to the standard error stream. Thus an agent can read them and correct its next command. If that stream is closed, the client continues and the exit code does not change.
 4. With the option `--strict`, the client ends with exit code 1 on a failure. Use this option for tests only.
 5. The client does not send an update again after a failure.
 6. One update each second is sufficient for a register. Do not send more.
-7. With the option `--every <duration>`, the client sends the update only if the last update of that register was sent before that duration. The client keeps the time of the last send in a temporary file.
+7. With the option `--every <duration>`, the client sends the update only if the last update of that register was sent before that duration. The client keeps the time of the last send in a temporary file. It records the time before the send. If the file cannot be used, the client sends the update and writes a warning.
 8. The option `--every` applies only to `progress` and `counter` with `set`. For other commands, the client ignores the option and writes a warning.
 9. The client always sends a `progress` update in which `value` is equal to or more than `total`, also with `--every`.
 10. `--every` can skip the last `counter` value of a loop. After the loop, send that value again without the option.
@@ -300,6 +307,9 @@ stiggle end
 12. `pipe` sends a maximum of one update each second for each `progress`, `counter` and `text` register. It holds the newest value and sends it when that second ends, also when no more input arrives.
 13. `pipe` combines the held commands of one `counter` into one command with the same result. It does not lose an `inc`.
 14. `pipe` sends all held values before it sends a `status`, `timer`, `countdown`, `end` or `rm` command, and at the end of the input.
+15. `pipe` always continues to read its input. While the server does not answer, `pipe` tries again one time each second with the next command, and holds the others.
+16. `pipe` holds a maximum of 1024 log lines and 1024 commands of rule 14. Above that, it discards the oldest and writes a warning.
+17. After the end of the input, `pipe` sends all that it holds while the server answers. If the server does not answer, `pipe` ends in 1.5 seconds.
 
 ## 10. Page
 
@@ -576,5 +586,12 @@ Contents: section 11.
 | 33 | Can a web page of a different site change the data? | No. The browser of the user is in the home network, thus a different site could use it. Programs have no limit. |
 | 34 | How many tabs, registers and sources can there be? | 100 tabs, and 100 registers and 100 sources in each tab. A faulty writer that sends a new name each time must not fill the memory. |
 | 35 | When does tolerance stop? | When a guess would show something false. An unreadable `total`, `set`, `inc` or end source is rejected. An unreadable `size` or `level` is only a warning. |
+| 36 | What does the client do with an unknown option? | It sends the word as text with a warning, or refuses the command if there is no text. `rm files --dry-run` must not remove something. |
+| 37 | What occurs with `--tab` without a value? | An error. The default tab could contain the data of a different writer. |
+| 38 | What occurs in `pipe` while the server does not answer? | It continues to read, combines the values and holds the rest up to a limit. Only the command that was on its way is lost. |
+| 39 | What does `pipe` discard first? | The oldest log lines and events. The newest tell how the work ended. |
+| 40 | Can something other than the server hold a writer? | Yes: a network drive or an error stream that nobody reads. Thus there is one limit for the full command, not only for the request. |
+| 41 | Where is the time for `--every`? | It is the modification time of an empty file. Windows does not permit the replacement of a file that a different process has open. |
+| 42 | Who corrects names? | The server, and the client before it makes the path of a request. `rm ..` must not become the removal of a tab. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 42 are from 2026-12-28.

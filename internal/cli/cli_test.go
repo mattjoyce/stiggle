@@ -1,78 +1,30 @@
-package cli_test
+package cli
 
 import (
 	"bytes"
+	"io"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/mattjoyce/stiggle/internal/cli"
+	"github.com/mattjoyce/stiggle/internal/api"
+	"github.com/mattjoyce/stiggle/internal/hub"
 	"github.com/mattjoyce/stiggle/internal/serve"
+	"github.com/mattjoyce/stiggle/internal/state"
 )
-
-const usage = `Usage:
-  stiggle progress  <name> <value>[/<total>]
-  stiggle counter   <name> inc [<n>]
-  stiggle counter   <name> set <n>
-  stiggle status    <name> <state> [<text>]
-  stiggle timer     <name> start|stop|reset
-  stiggle countdown <name> <duration or time>
-  stiggle text      <name> <value>
-  stiggle log       <text>
-  stiggle end
-  stiggle rm        <name>
-  stiggle use       <tab>
-  stiggle tabs
-  stiggle pipe
-  stiggle serve
-`
 
 func TestHelp(t *testing.T) {
 	t.Parallel()
 	checkRun(t, []string{"-h"}, 0, usage, "")
-}
-
-func TestNoArguments(t *testing.T) {
-	t.Parallel()
+	checkRun(t, []string{"--help"}, 0, usage, "")
+	checkRun(t, []string{"help"}, 0, usage, "")
+	checkRun(t, []string{"log", "-h"}, 0, usage, "")
+	checkRun(t, []string{"pipe", "--help"}, 0, usage, "")
+	checkRun(t, []string{"serve", "-h"}, 0, serve.Usage, "")
 	checkRun(t, nil, 0, "", usage)
-}
-
-func TestStubs(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		card string
-	}{
-		{name: "progress", card: "R2.2"},
-		{name: "counter", card: "R2.2"},
-		{name: "status", card: "R2.2"},
-		{name: "timer", card: "R5.1"},
-		{name: "countdown", card: "R5.1"},
-		{name: "text", card: "R2.2"},
-		{name: "log", card: "R2.2"},
-		{name: "end", card: "R2.2"},
-		{name: "rm", card: "R2.2"},
-		{name: "use", card: "R2.1"},
-		{name: "tabs", card: "R2.2"},
-		{name: "pipe", card: "R2.4"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			message := "stiggle: " + tc.name + " not built yet. See card " + tc.card + ".\n"
-			checkRun(t, []string{tc.name}, 0, "", message)
-			checkRun(t, []string{tc.name, "--strict"}, 1, "", message)
-		})
-	}
-}
-
-func TestUnknownCommand(t *testing.T) {
-	t.Parallel()
-	const warning = "stiggle: warning: unknown command \"unknown\". Run 'stiggle -h' for usage.\n"
-	checkRun(t, []string{"unknown"}, 0, "", warning)
-	checkRun(t, []string{"--strict", "unknown"}, 1, "", warning)
-
-	// A long argument is cut, so that the warning cannot fill an unread pipe.
-	cut := "stiggle: warning: unknown command \"" + strings.Repeat("x", 64) + "\". Run 'stiggle -h' for usage.\n"
-	checkRun(t, []string{strings.Repeat("x", 200_000)}, 0, "", cut)
 }
 
 // These must end with 1: a supervisor reads 0 as a correct stop.
@@ -89,47 +41,90 @@ func TestServeMistakes(t *testing.T) {
 		{"--addr", "serve"},
 	} {
 		var stdout, stderr bytes.Buffer
-		if code := cli.Run(args, nil, &stdout, &stderr); code != 1 || stderr.Len() == 0 {
+		if code := Run(args, nil, &stdout, &stderr); code != 1 || stderr.Len() == 0 {
 			t.Errorf("Run(%q) = %d, stderr %q, want 1 and a message", args, code, stderr.String())
 		}
-	}
-	checkRun(t, []string{"serve", "-h"}, 0, serve.Usage, "")
-	// The word serve in the text of a writer is not the command.
-	checkRun(t, []string{"--tab", "serve", "log"}, 0, "", "stiggle: warning: unknown command \"--tab\". Run 'stiggle -h' for usage.\n")
-	checkRun(t, []string{"log", "serve"}, 0, "", "stiggle: log not built yet. See card R2.2.\n")
-}
-
-func TestStrictPlacement(t *testing.T) {
-	t.Parallel()
-	const message = "stiggle: log not built yet. See card R2.2.\n"
-	for _, tc := range []struct {
-		name string
-		args []string
-		code int
-	}{
-		{"before command", []string{"--strict", "log", "message"}, 1},
-		{"after argument", []string{"log", "message", "--strict"}, 1},
-		{"before separator", []string{"log", "--strict", "--", "message"}, 1},
-		{"after separator", []string{"log", "--", "--strict"}, 0},
-		{"separator before command", []string{"--", "log", "--strict"}, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			checkRun(t, tc.args, tc.code, "", message)
-		})
 	}
 }
 
 func checkRun(t *testing.T, args []string, wantCode int, wantStdout, wantStderr string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	if code := cli.Run(args, nil, &stdout, &stderr); code != wantCode {
-		t.Errorf("Run(%q) exit code = %d, want %d", args, code, wantCode)
+	if code := Run(args, nil, &stdout, &stderr); code != wantCode || stdout.String() != wantStdout || stderr.String() != wantStderr {
+		t.Errorf("Run(%q) = %d, stdout %q, stderr %q", args, code, stdout.String(), stderr.String())
 	}
-	if got := stdout.String(); got != wantStdout {
-		t.Errorf("Run(%q) stdout = %q, want %q", args, got, wantStdout)
+}
+
+// writer is a script in one directory, with the server that it uses.
+type writer struct {
+	t   *testing.T
+	hub *hub.Hub
+	dir string
+	env map[string]string
+	now time.Time
+	tmp string
+}
+
+func newWriter(t *testing.T) *writer {
+	t.Helper()
+	h := hub.New(10 * time.Minute)
+	server := httptest.NewServer(api.New(h))
+	t.Cleanup(server.Close)
+	dir := filepath.Join(t.TempDir(), "My_Project")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if got := stderr.String(); got != wantStderr {
-		t.Errorf("Run(%q) stderr = %q, want %q", args, got, wantStderr)
+	return &writer{
+		t: t, hub: h, dir: dir, env: map[string]string{"STIGGLE_URL": server.URL},
+		now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), tmp: filepath.Join(t.TempDir(), "every"),
 	}
+}
+
+func (w *writer) process(input string, stdout, stderr io.Writer) process {
+	return process{
+		stdin: strings.NewReader(input), stdout: stdout, stderr: stderr,
+		lookupEnv: func(key string) (string, bool) { v, found := w.env[key]; return v, found },
+		workDir:   func() (string, error) { return w.dir, nil },
+		hostname:  func() (string, error) { return "box.example", nil },
+		every:     w.tmp,
+		now:       func() time.Time { return w.now },
+	}
+}
+
+// run does one command and gives the exit code and all output.
+func (w *writer) run(input string, args ...string) (int, string) {
+	w.t.Helper()
+	var out bytes.Buffer
+	code := runClient(args, commandIndex(args), w.process(input, &out, &out))
+	return code, out.String()
+}
+
+// ok does commands that must have no output and exit code 0 with --strict.
+func (w *writer) ok(args ...string) {
+	w.t.Helper()
+	if code, out := w.run("", append([]string{"--strict"}, args...)...); code != 0 || out != "" {
+		w.t.Errorf("%q = %d, %q", args, code, out)
+	}
+}
+
+func (w *writer) tab(name string) state.Tab {
+	w.t.Helper()
+	for _, tab := range w.hub.Snapshot().Tabs {
+		if tab.Name == name {
+			return tab
+		}
+	}
+	w.t.Fatalf("no tab %q in %+v", name, w.hub.Snapshot().Tabs)
+	return state.Tab{}
+}
+
+func (w *writer) value(tab, register string) state.Value {
+	w.t.Helper()
+	for _, r := range w.tab(tab).Registers {
+		if r.Name == register {
+			return r.Value
+		}
+	}
+	w.t.Fatalf("no register %q", register)
+	return nil
 }

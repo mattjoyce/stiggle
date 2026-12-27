@@ -10,68 +10,80 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/mattjoyce/stiggle/internal/every"
 	"github.com/mattjoyce/stiggle/internal/serve"
 	"github.com/mattjoyce/stiggle/internal/settings"
 )
 
-type command struct {
-	name      string
-	card      string
-	arguments []string
-}
+const usage = `Usage:
+  stiggle progress  <name> <value>[/<total>]
+  stiggle counter   <name> inc [<n>]
+  stiggle counter   <name> set <n>
+  stiggle status    <name> <state> [<text>]
+  stiggle text      <name> <value>
+  stiggle log       <text>
+  stiggle end
+  stiggle rm        <name>
+  stiggle use       <tab>
+  stiggle tabs
+  stiggle pipe
+  stiggle serve
 
-var commands = [...]command{
-	{"progress", "R2.2", []string{"<name> <value>[/<total>]"}},
-	{"counter", "R2.2", []string{"<name> inc [<n>]", "<name> set <n>"}},
-	{"status", "R2.2", []string{"<name> <state> [<text>]"}},
-	{"timer", "R5.1", []string{"<name> start|stop|reset"}},
-	{"countdown", "R5.1", []string{"<name> <duration or time>"}},
-	{"text", "R2.2", []string{"<name> <value>"}},
-	{"log", "R2.2", []string{"<text>"}},
-	{"end", "R2.2", nil},
-	{"rm", "R2.2", []string{"<name>"}},
-	{"use", "R2.1", []string{"<tab>"}},
-	{"tabs", "R2.2", nil},
-	{"pipe", "R2.4", nil},
-	{"serve", "", nil},
-}
+States: idle, running, ok, warn, error, blocked.
+
+Options for the update commands:
+  --tab <tab>         default: STIGGLE_TAB, a .stiggle file, the directory name
+  --source <name>     default: STIGGLE_SOURCE, the computer and the project
+  --size <size>
+  --level <level>     info, warn or error, for log
+  --every <duration>  for progress and counter set: send less often
+  --strict            exit code 1 on a failure, for tests
+
+Put -- before text from a variable: stiggle log -- "$MESSAGE"
+STIGGLE_URL is the address of the server. Default: http://localhost:8470
+`
 
 // Run handles command-line arguments and returns the exit code.
-func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	at := commandIndex(args)
 	if at >= 0 && args[at] == "serve" {
 		return runServe(slices.Concat(args[:at], args[at+1:]), stdout, stderr)
 	}
-
-	optionEnd := slices.Index(args, "--")
-	if optionEnd == -1 {
-		optionEnd = len(args)
-	}
-	strict := slices.Contains(args[:optionEnd], "--strict")
-
-	for i, arg := range args {
-		if i == optionEnd || (i < optionEnd && arg == "--strict") {
-			continue
-		}
-		if i < optionEnd && arg == "-h" {
-			writeUsage(stdout)
-			return 0
-		}
-
-		writeCommandMessage(stderr, arg)
-		// A supervisor must not read a mistake before serve as success.
-		if strict || ((at < 0 || !known(args[at])) && slices.Contains(args[:optionEnd], "serve")) {
-			return 1
-		}
+	if wantsHelp(args, at) {
+		_, _ = io.WriteString(stdout, usage)
 		return 0
 	}
-
-	writeUsage(stderr)
-	if strict {
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, usage)
+		return 0
+	}
+	// A supervisor must not read a mistake before serve as success.
+	if options, _ := cutText(args); (at < 0 || !known(args[at])) && slices.Contains(options, "serve") {
+		_, _ = fmt.Fprintf(stderr, "stiggle: unknown word %.64q before serve. Run 'stiggle -h' for usage.\n", args[0])
 		return 1
 	}
-	return 0
+	return runClient(args, at, process{
+		stdin: stdin, stdout: stdout, stderr: stderr,
+		lookupEnv: os.LookupEnv, workDir: os.Getwd, hostname: os.Hostname,
+		every: every.Dir(), now: time.Now,
+	})
+}
+
+// wantsHelp finds -h as the first word or directly after the command. In all
+// other places it can be the text of a writer.
+func wantsHelp(args []string, at int) bool {
+	isHelp := func(i int) bool { return i < len(args) && (args[i] == "-h" || args[i] == "--help") }
+	return isHelp(0) || (at >= 0 && isHelp(at+1)) || (at == 0 && args[0] == "help" && len(args) == 1)
+}
+
+func known(name string) bool {
+	switch name {
+	case "progress", "counter", "status", "timer", "countdown", "text", "log", "end", "rm", "use", "tabs", "pipe":
+		return true
+	}
+	return false
 }
 
 // commandIndex finds the command, or gives -1. An option can be before the
@@ -122,30 +134,4 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
-}
-
-func known(name string) bool {
-	return slices.ContainsFunc(commands[:], func(c command) bool { return c.name == name })
-}
-
-func writeUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "Usage:")
-	for _, cmd := range commands {
-		if len(cmd.arguments) == 0 {
-			_, _ = fmt.Fprintf(w, "  stiggle %s\n", cmd.name)
-		}
-		for _, args := range cmd.arguments {
-			_, _ = fmt.Fprintf(w, "  stiggle %-9s %s\n", cmd.name, args)
-		}
-	}
-}
-
-func writeCommandMessage(w io.Writer, name string) {
-	for _, cmd := range commands {
-		if cmd.name == name {
-			_, _ = fmt.Fprintf(w, "stiggle: %s not built yet. See card %s.\n", name, cmd.card)
-			return
-		}
-	}
-	_, _ = fmt.Fprintf(w, "stiggle: warning: unknown command %.64q. Run 'stiggle -h' for usage.\n", name)
 }
