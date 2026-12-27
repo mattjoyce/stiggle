@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Stiggle server settings",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "addr": {
+      "type": "string",
+      "minLength": 1,
+      "description": "TCP listen address in host:port form. Use brackets around IPv6 addresses and a numeric port from 0 to 65535.",
+      "default": "0.0.0.0:8470"
+    },
+    "db": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Database file path. Relative paths start in the work directory.",
+      "default": "stiggle.db"
+    },
+    "stale": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Positive Go duration, with units such as s, m, or h.",
+      "default": "10m"
+    }
+  }
+}

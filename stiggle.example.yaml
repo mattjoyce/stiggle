@@ -1,0 +1,4 @@
+# Copy to stiggle.yaml to set server options in this directory.
+addr: "0.0.0.0:8470"
+db: stiggle.db
+stale: 10m
