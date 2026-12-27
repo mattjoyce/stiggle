@@ -134,8 +134,9 @@ func loadFile(ctx context.Context, workDir string, env yamlconfig.EnvBinding, op
 // onlyComments reports whether a file sets nothing. The YAML parser rejects
 // such a file, but a user who comments out every line wants the defaults.
 func onlyComments(raw []byte) bool {
+	raw = bytes.TrimPrefix(raw, []byte("\ufeff")) // Some editors add this mark.
 	for line := range bytes.Lines(raw) {
-		if line = bytes.TrimSpace(line); len(line) > 0 && line[0] != '#' {
+		if line = bytes.TrimSpace(line); len(line) > 0 && line[0] != '#' && string(line) != "---" {
 			return false
 		}
 	}

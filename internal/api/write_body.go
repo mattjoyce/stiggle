@@ -18,14 +18,14 @@ import (
 )
 
 const (
-	maxWriteBody    = 64 << 10
-	maxWarnings     = 16 // Includes the notice that further warnings were omitted.
-	maxWarningBytes = 512
+	maxWriteBody = 64 << 10
+	maxWarnings  = 16 // Includes the notice that further warnings were omitted.
 )
 
 type writeBody struct {
 	raw      []byte
 	fields   map[string]json.RawMessage
+	known    string // The fields that this request uses, for warnings.
 	warnings []string
 	omitted  bool
 }
@@ -66,7 +66,10 @@ func (b *writeBody) registerExample() string {
 	}
 	switch strings.ToLower(kind) {
 	case "counter":
-		return registerExample + `{"type":"counter","set":1,"source":"worker"}`
+		if b.fields["set"] != nil {
+			return registerExample + `{"type":"counter","set":1,"source":"worker"}`
+		}
+		return registerExample + `{"type":"counter","inc":1,"source":"worker"}`
 	case "status":
 		return registerExample + `{"type":"status","state":"running","source":"worker"}`
 	case "text":
@@ -129,25 +132,29 @@ func (b *writeBody) register() (state.Update, error) {
 func (b *writeBody) registerInput(kind string) (state.Input, error) {
 	switch kind {
 	case "progress":
-		value, err := b.number("value", true)
+		b.known = "type, value, total, source, size"
+		value, err := b.number("value")
 		if err != nil {
 			return nil, err
 		}
-		total, err := b.number("total", false)
-		return state.SetProgress{Value: *value, Total: total}, err
+		total, err := b.optionalNumber("total")
+		return state.SetProgress{Value: value, Total: total}, err
 	case "counter":
 		return b.counter()
 	case "status":
+		b.known = "type, state, text, source, size"
 		value, err := b.requiredString("state")
 		return state.SetStatus{State: value, Text: b.text("text")}, err
 	default: // text
+		b.known = "type, value, source, size"
 		value, err := b.requiredText("value")
 		return state.SetText{Value: value}, err
 	}
 }
 
 func (b *writeBody) counter() (state.Input, error) {
-	set, err := b.counterNumber("set")
+	b.known = "type, set, inc, source, size"
+	set, err := b.optionalNumber("set")
 	if err != nil {
 		return nil, err
 	}
@@ -157,22 +164,29 @@ func (b *writeBody) counter() (state.Input, error) {
 		}
 		return state.SetCounter{Value: *set}, nil
 	}
-	inc, err := b.counterNumber("inc")
+	inc, err := b.optionalNumber("inc")
 	return state.IncCounter{By: inc}, err
 }
 
-// counterNumber reads an optional number. If the field is there, it must be a
-// number: to ignore it would add 1, which the writer did not ask for.
-func (b *writeBody) counterNumber(field string) (*float64, error) {
-	if b.fields[field] == nil {
-		return nil, nil
-	}
-	return b.number(field, true)
-}
-
 func (b *writeBody) log() (state.LogInput, error) {
+	b.known = "text, level, source"
 	text, err := b.requiredText("text")
 	return state.LogInput{Text: text, Source: b.optionalString("source"), Level: b.optionalString("level")}, err
+}
+
+// endSource reads the source of an end message. A source that is there must be
+// readable: to use "unknown" would end the work of different writers.
+func (b *writeBody) endSource() (string, error) {
+	b.known = "source"
+	raw := b.take("source")
+	if raw == nil || isNull(raw) {
+		return "", nil
+	}
+	source, ok := jsonString(raw)
+	if !ok {
+		return "", invalidField("source", "a JSON string")
+	}
+	return source, nil
 }
 
 func (b *writeBody) requiredString(field string) (string, error) {
@@ -222,37 +236,44 @@ func (b *writeBody) text(field string) string {
 	return compact.String()
 }
 
-func (b *writeBody) number(field string, required bool) (*float64, error) {
-	raw := b.take(field)
+// optionalNumber gives nil if the field is not there. If it is there, it must
+// be a number: a default in its place stores something false, for example a
+// progress that is complete or a counter with 1 too many.
+func (b *writeBody) optionalNumber(field string) (*float64, error) {
+	raw := b.fields[field]
 	if raw == nil {
-		if required {
-			return nil, missingField(field)
-		}
 		return nil, nil
 	}
-	if isNull(raw) && required {
-		return nil, missingField(field)
+	if isNull(raw) {
+		return nil, invalidField(field, "a finite JSON number, or omit the field")
 	}
-	asText, quoted := jsonString(raw)
-	if !quoted && raw[0] != '-' && (raw[0] < '0' || raw[0] > '9') {
-		if required {
-			return nil, invalidField(field, "a finite JSON number")
+	value, err := b.number(field)
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+func (b *writeBody) number(field string) (float64, error) {
+	raw := b.take(field)
+	if raw == nil || isNull(raw) {
+		return 0, missingField(field)
+	}
+	number, quoted := jsonString(raw)
+	if !quoted {
+		if raw[0] != '-' && (raw[0] < '0' || raw[0] > '9') {
+			return 0, invalidField(field, "a finite JSON number")
 		}
-		b.warnIgnored(field, "a JSON number")
-		return nil, nil
+		number = string(raw)
 	}
-	number := string(raw)
-	if quoted {
-		number = strings.TrimSpace(asText)
-	}
-	value, err := strconv.ParseFloat(number, 64)
+	value, err := strconv.ParseFloat(strings.TrimSpace(number), 64)
 	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-		return nil, invalidField(field, "a finite JSON number")
+		return 0, invalidField(field, "a finite JSON number")
 	}
 	if quoted {
 		b.warn(fmt.Sprintf("The %q field was converted from text to a number, so send a JSON number next time.", field))
 	}
-	return &value, nil
+	return value, nil
 }
 
 func (b *writeBody) take(field string) json.RawMessage {
@@ -277,8 +298,12 @@ func (b *writeBody) warnIgnored(field, want string) {
 }
 
 func (b *writeBody) warnUnknown() {
+	advice := "this request needs no fields"
+	if b.known != "" {
+		advice = "this request uses only " + b.known
+	}
 	for _, field := range slices.Sorted(maps.Keys(b.fields)) {
-		b.warn(fmt.Sprintf("The field %s was ignored, so omit it for this request.", fieldQuote(field)))
+		b.warn(fmt.Sprintf("The field %s was ignored, because %s.", fieldQuote(field), advice))
 		if b.omitted {
 			break
 		}
@@ -291,7 +316,7 @@ func (b *writeBody) warn(warnings ...string) {
 			b.omitted = true
 			break
 		}
-		b.warnings = append(b.warnings, shorten(warning, maxWarningBytes))
+		b.warnings = append(b.warnings, warning)
 	}
 }
 

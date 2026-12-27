@@ -39,7 +39,7 @@ func TestLoadPrecedence(t *testing.T) {
 		stale time.Duration
 	}{
 		{name: "defaults", addr: "0.0.0.0:8470", db: "stiggle.db", stale: 10 * time.Minute},
-		{name: "only comments", file: "# addr: x\n\n  # stale: 1m\n", addr: "0.0.0.0:8470", db: "stiggle.db", stale: 10 * time.Minute},
+		{name: "only comments", file: "\ufeff---\n# addr: x\n\n  # stale: 1m\n", addr: "0.0.0.0:8470", db: "stiggle.db", stale: 10 * time.Minute},
 		{name: "empty mapping", file: "{}\n", addr: "0.0.0.0:8470", db: "stiggle.db", stale: 10 * time.Minute},
 		{name: "file over defaults", file: fileSettings, addr: ":8101", db: "file.db", stale: time.Minute},
 		{
@@ -231,7 +231,7 @@ func TestLoadHelp(t *testing.T) {
 func TestValidAddress(t *testing.T) {
 	t.Parallel()
 
-	for _, address := range []string{":0", "localhost:8470", "example.test.:65535", "[::1]:8470", "[fe80::1%zone]:8470"} {
+	for _, address := range []string{":0", "localhost:8470", "my_host:8470", "example.test.:65535", "[::1]:8470", "[fe80::1%zone]:8470"} {
 		if !validAddress(address) {
 			t.Errorf("rejected valid address %q", address)
 		}

@@ -3,7 +3,7 @@
 Status: ready for build. Language: ASD-STE100 Simplified Technical English.
 The name of the system is Stiggle. The name of the program is `stiggle`.
 This draft includes the results of the luminary panel review of 2026-12-26 (refer to `reviews/luminary-spec-2026-12-26/`).
-It also includes decisions 9 to 34 of 2026-12-27 (refer to section 15).
+It also includes decisions 9 to 35 of 2026-12-27 (refer to section 15).
 
 ## 1. Purpose
 
@@ -99,7 +99,7 @@ The user only reads the page. The user does not send commands to agents through 
 5. An unknown `size` is ignored and an unknown `level` becomes `info`. The server puts a warning in the reply.
 6. A `total` of 0 is permitted. The value is then 0 and the page shows no percentage. A `total` below 0 becomes 0 and the server puts a warning in the reply.
 7. If a `counter` update has `set` and `inc`, the server uses `set` and puts a warning in the reply.
-8. If a number is sent as text, for example `"40"`, the server uses the number and puts a warning in the reply. The server rejects a result that is too large for a number.
+8. If a number is sent as text, for example `"40"`, the server uses the number and puts a warning in the reply. The server rejects a result that is too large for a number. It also rejects an update in which a number field is present but is not a number. A default in its place would show something false.
 9. The server cuts a `text` value and the `text` of a `status` to 500 characters and puts a warning in the reply.
 10. Before rung R5, the types `timer` and `countdown` are not known types.
 
@@ -122,6 +122,7 @@ The user only reads the page. The user does not send commands to agents through 
 8. The page shows a stale register with decreased brightness and with the age of its last update.
 9. A timer of a stale register does not continue to count on the page.
 10. An end message from a source that is not in the tab changes nothing. The server puts a warning in the reply.
+11. The server rejects an end message in which the source is present but is not text. It must not end the work of a different writer.
 
 ## 7. Log
 
@@ -174,7 +175,7 @@ Optional fields in a register update: `source`, `size` (refer to section 10.4).
 1. The server accepts each update that it can understand. It replies with code 200.
 2. The reply to an accepted update is `{"ok": true, "warnings": []}`. Each warning is one sentence that tells the writer what the server changed and what to send the next time.
 3. The server ignores fields that it does not know. It puts a warning in the reply.
-4. The server rejects an update only when it cannot understand it. Examples: the body is not JSON, a necessary field is missing, a name is empty after correction.
+4. The server rejects an update only when it cannot understand it, or when a limit of section 12 is reached. Examples: the body is not JSON, a necessary field is missing, a name is empty after correction.
 5. The reply to a rejected update has code 400 and the body `{"ok": false, "error": "...", "example": "..."}`. The example shows a correct request.
 6. The maximum length of a request body is 64 KiB. The server rejects a longer body.
 7. The removal of an item that does not exist is accepted and the reply contains a warning.
@@ -574,5 +575,6 @@ Contents: section 11.
 | 32 | What occurs with the removal of an item that does not exist? | It is accepted with a warning, because the result is the same. |
 | 33 | Can a web page of a different site change the data? | No. The browser of the user is in the home network, thus a different site could use it. Programs have no limit. |
 | 34 | How many tabs, registers and sources can there be? | 100 tabs, and 100 registers and 100 sources in each tab. A faulty writer that sends a new name each time must not fill the memory. |
+| 35 | When does tolerance stop? | When a guess would show something false. An unreadable `total`, `set`, `inc` or end source is rejected. An unreadable `size` or `level` is only a warning. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 34 are from 2026-12-27.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27.

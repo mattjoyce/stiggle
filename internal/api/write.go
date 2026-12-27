@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/mattjoyce/stiggle/internal/hub"
@@ -22,7 +23,7 @@ const (
 )
 
 var writeExamples = map[string]string{
-	"PUT " + registerPath:    registerExample + `{"type":"progress","value":40,"source":"worker"}`,
+	"PUT " + registerPath:    registerExample + `{"type":"progress","value":40,"total":200,"source":"worker"}`,
 	"POST " + logPath:        logExample,
 	"POST " + endPath:        endExample,
 	"DELETE " + registerPath: "DELETE /api/tabs/example/reg/item",
@@ -48,7 +49,11 @@ func New(h *hub.Hub) http.Handler {
 		return h.Log(r.PathValue("tab"), input)
 	}))
 	mux.HandleFunc("POST "+endPath, writeEndpoint(func(r *http.Request, b *writeBody) ([]string, error) {
-		return h.End(r.PathValue("tab"), b.optionalString("source"))
+		source, err := b.endSource()
+		if err != nil {
+			return nil, err
+		}
+		return h.End(r.PathValue("tab"), source)
 	}))
 	mux.HandleFunc("DELETE "+registerPath, writeEndpoint(func(r *http.Request, _ *writeBody) ([]string, error) {
 		return h.RemoveRegister(r.PathValue("tab"), r.PathValue("name"))
@@ -70,7 +75,7 @@ func serveAPI(mux *http.ServeMux, w http.ResponseWriter, r *http.Request) {
 	cleaned := path.Clean(escaped)
 	// ServeMux redirects unclean paths. Reject them before the redirect
 	// without treating escaped slashes or dots as path separators.
-	if escaped != cleaned && (cleaned == "/" || escaped != cleaned+"/") {
+	if escaped != cleaned {
 		unknownPath(w)
 		return
 	}
@@ -84,7 +89,7 @@ func serveAPI(mux *http.ServeMux, w http.ResponseWriter, r *http.Request) {
 	handler.ServeHTTP(miss, r)
 	if allow := miss.Header().Get("Allow"); allow != "" {
 		w.Header().Set("Allow", allow)
-		rejectRequest(w, http.StatusMethodNotAllowed, "Use an HTTP method listed in Allow for this path.", allowedExample(mux, r, allow))
+		rejectRequest(w, http.StatusMethodNotAllowed, "This path accepts only "+allow+". Send a request as in the example.", allowedExample(mux, r, allow))
 		return
 	}
 	unknownPath(w)
@@ -105,15 +110,23 @@ func (routeMiss) WriteHeader(int) {}
 // Write discards the mux's plain text error body.
 func (routeMiss) Write(p []byte) (int, error) { return len(p), nil }
 
+// allowedExample shows a request that the path accepts. It never shows a
+// removal, because an agent can copy it.
 func allowedExample(mux *http.ServeMux, r *http.Request, allow string) string {
-	method, _, _ := strings.Cut(allow, ", ")
-	candidate := *r
-	candidate.Method = method
-	_, pattern := mux.Handler(&candidate)
-	if example := writeExamples[pattern]; example != "" {
-		return example
+	allowed := strings.Split(allow, ", ")
+	for _, method := range []string{http.MethodPut, http.MethodPost, http.MethodGet} {
+		if !slices.Contains(allowed, method) {
+			continue
+		}
+		candidate := *r
+		candidate.Method = method
+		_, pattern := mux.Handler(&candidate)
+		if example := writeExamples[pattern]; example != "" {
+			return example
+		}
+		return method + " " + r.URL.EscapedPath()
 	}
-	return method + " " + r.URL.EscapedPath()
+	return writeExamples["PUT "+registerPath]
 }
 
 type writeAction func(*http.Request, *writeBody) ([]string, error)

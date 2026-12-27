@@ -183,11 +183,6 @@ func TestCounterAndTextCoercions(t *testing.T) {
 			t.Errorf("unexpected status for %s: %+v", raw, got)
 		}
 	}
-	warnings = f.accepted(t, http.MethodPut, itemPath, `{"type":"progress","value":1,"total":false}`)
-	wantWarning(t, warnings, "\"total\" field was ignored")
-	if got := f.register(t, "example", "item").Value; got != (state.Progress{Value: 1, Total: 100}) {
-		t.Errorf("unexpected progress with an ignored total: %+v", got)
-	}
 }
 
 func TestRejectionsAndReplayExamples(t *testing.T) {
@@ -209,6 +204,10 @@ func TestRejectionsAndReplayExamples(t *testing.T) {
 		{"quoted overflow", "PUT", itemPath, `{"type":"progress","value":"1e999"}`, "finite JSON number", "progress"},
 		{"NaN", "PUT", itemPath, `{"type":"counter","inc":"NaN"}`, "finite JSON number", "counter"},
 		{"null set", "PUT", itemPath, `{"type":"counter","set":null}`, "\"set\" field", "counter"},
+		{"boolean total", "PUT", itemPath, `{"type":"progress","value":150,"total":false}`, "\"total\" field", "progress"},
+		{"null total", "PUT", itemPath, `{"type":"progress","value":150,"total":null}`, "omit the field", "progress"},
+		{"null inc", "PUT", itemPath, `{"type":"counter","inc":null}`, "omit the field", "counter\",\"inc"},
+		{"bad end source", "POST", "/api/tabs/example/end", `{"source":5}`, "JSON string", ""},
 		{"boolean inc", "PUT", itemPath, `{"type":"counter","inc":true}`, "\"inc\" field", "counter"},
 		{"infinity", "PUT", itemPath, `{"type":"counter","set":"Infinity"}`, "finite JSON number", "counter"},
 		{"invalid state", "PUT", itemPath, `{"type":"status","state":"<bad>"}`, "idle, running, ok, warn, error, blocked", "status"},
@@ -348,4 +347,30 @@ func TestUnknownTypeIgnoresNoField(t *testing.T) {
 	if len(warnings) != 1 {
 		t.Errorf("warnings = %q, want only the one about the type", warnings)
 	}
+}
+
+// An agent can copy the example of an error, so it must not remove data.
+func TestWrongMethodExampleDoesNotRemove(t *testing.T) {
+	t.Parallel()
+	f := startAPI(t)
+	for _, tc := range [][3]string{
+		{"POST", itemPath, "PUT " + itemPath},
+		{"GET", itemPath, "PUT " + itemPath},
+		{"PUT", "/api/tabs/example/log", "POST /api/tabs/example/log"},
+		{"DELETE", "/api/tabs/example/end", "POST /api/tabs/example/end"},
+		{"PUT", "/api/tabs/example", "PUT " + itemPath},
+		{"POST", "/api/state", "GET /api/state"},
+	} {
+		reply, headers, _ := f.send(t, tc[0], tc[1], "{}", http.StatusMethodNotAllowed)
+		if !strings.HasPrefix(reply.Example, tc[2]) || !strings.Contains(reply.Error, headers.Get("Allow")) {
+			t.Errorf("%s %s: error %q, example %q, want the methods and %q", tc[0], tc[1], reply.Error, reply.Example, tc[2])
+		}
+	}
+}
+
+func TestIgnoredFieldNamesThePermittedFields(t *testing.T) {
+	t.Parallel()
+	f := startAPI(t)
+	wantWarning(t, f.accepted(t, http.MethodPut, itemPath, `{"type":"counter","value":42,"source":"worker"}`), `"value"`, "set, inc")
+	wantWarning(t, f.accepted(t, http.MethodPost, "/api/tabs/example/log", `{"text":"x","Source":"w"}`), `"Source"`, "text, level, source")
 }

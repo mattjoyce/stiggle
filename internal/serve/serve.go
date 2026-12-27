@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	// requestLimit is the time to read a request or to write a reply. The
-	// stream sets its own limit for each write.
+	// requestLimit is the time to read the header or the body of a request.
+	// The stream sets its own limit for each write.
 	requestLimit = 10 * time.Second
 	idleLimit    = 2 * time.Minute
 	stopLimit    = 5 * time.Second
@@ -44,20 +44,15 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	}
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", config.Addr)
 	if err != nil {
-		return fmt.Errorf("cannot listen on %s (stop the other program or set --addr): %w", config.Addr, err)
+		return fmt.Errorf("cannot listen on %s (correct --addr, or stop the program that uses it): %w", config.Addr, err)
 	}
 
 	live := hub.New(config.Stale)
 	defer live.Close()
 	streams, endStreams := context.WithCancel(context.WithoutCancel(ctx))
 	defer endStreams()
-	server := &http.Server{
-		Handler:           protect(api.New(live)),
-		ReadHeaderTimeout: requestLimit,
-		WriteTimeout:      requestLimit,
-		IdleTimeout:       idleLimit,
-		BaseContext:       func(net.Listener) context.Context { return streams },
-	}
+	server := newServer(api.New(live), requestLimit)
+	server.BaseContext = func(net.Listener) context.Context { return streams }
 	// A stream does not end by itself. Only streams use the context of their
 	// request, so other requests continue and get the time to finish.
 	server.RegisterOnShutdown(endStreams)
@@ -75,19 +70,45 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	// ctx has ended, but the requests in progress get some time.
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopLimit)
 	defer cancel()
-	if err := server.Shutdown(stopCtx); err != nil {
-		if closeErr := server.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
+	err = server.Shutdown(stopCtx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		// The stop was asked for, so a writer that sends its request too slowly
+		// does not make it a failure. Its request was not accepted.
+		_, _ = fmt.Fprintln(out, "stiggle: stopped before each request was complete.")
+		err = server.Close()
+	}
+	if err != nil {
 		return fmt.Errorf("the server did not stop cleanly: %w", err)
 	}
 	return nil
 }
 
-// protect limits the time of a request body, and refuses changes that a web
-// page of another site sends through the user's browser. Programs such as curl
-// are not affected.
-func protect(next http.Handler) http.Handler {
+// newServer limits the time of each part of a request.
+func newServer(handler http.Handler, limit time.Duration) *http.Server {
+	return &http.Server{
+		Handler:           limitBody(ownPageOnly(handler), limit),
+		ReadHeaderTimeout: limit,
+		// This starts with the request, so it includes the time for the body.
+		// The other half is for the reply, also when the body was too slow.
+		WriteTimeout: 2 * limit,
+		IdleTimeout:  idleLimit,
+	}
+}
+
+// limitBody limits the time to read a body. Server.ReadTimeout is not suitable:
+// it also ends a stream.
+func limitBody(next http.Handler, limit time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != http.NoBody {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limit))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ownPageOnly refuses changes that a web page of another site sends through
+// the user's browser. Programs such as curl are not affected.
+func ownPageOnly(next http.Handler) http.Handler {
 	origin := http.NewCrossOriginProtection()
 	origin.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -97,11 +118,5 @@ func protect(next http.Handler) http.Handler {
 			"error": "A web page of another site cannot change Stiggle; send the update from a program.",
 		})
 	}))
-	return origin.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Not Server.ReadTimeout: that would also end a stream.
-		if r.Body != http.NoBody {
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestLimit))
-		}
-		next.ServeHTTP(w, r)
-	}))
+	return origin.Handler(next)
 }
