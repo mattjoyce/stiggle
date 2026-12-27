@@ -1,0 +1,2 @@
+# These files are copies: vendored.txt has their checksums.
+/internal/page/static/lib/** -text linguist-vendored

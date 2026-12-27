@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "This file only tells Node that the page is ES modules. The page has no packages and no build step."
+}
