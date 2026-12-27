@@ -63,7 +63,7 @@ async function show(tab, options) {
 const tests = {
   async 'the page shows tabs, values and log lines in less than 1 second (T1)'() {
     const page = await show('build.linux');
-    assert.match(await page.evaluate(text('registers')), /files\s+40 \/ 200/);
+    assert.match(await page.evaluate(text('registers')), /files\s+worker\s+20%\s+40 \/ 200/);
     assert.match(await page.evaluate(text('log')), /worker The upload failed with code 2/);
     const began = Date.now();
     await put('new-tab/reg/files', { type: 'progress', value: 1, total: 5 });
@@ -85,7 +85,7 @@ const tests = {
       dialog.open = true;
       await new Promise((resolve) => setTimeout(resolve, 600));
       const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
-      const found = all(document).filter((e) => e.localName === 'wa-icon').map((e) => [e.library, e.name, !!e.shadowRoot.querySelector('path')].join());
+      const found = all(document).filter((e) => e.localName === 'wa-icon' && !e.closest('.cell')).map((e) => [e.library, e.name, !!e.shadowRoot.querySelector('path')].join());
       dialog.remove();
       return found.sort();
     })()`);
