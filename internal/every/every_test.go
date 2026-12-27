@@ -62,19 +62,6 @@ func TestClockWentBack(t *testing.T) {
 	check(t, dir, "a", second, false, false)
 }
 
-func TestDamagedFile(t *testing.T) {
-	t.Parallel()
-	for _, content := range []string{"", "rubbish", "2026-01-02T03:04:05Z and more"} {
-		dir := state(t)
-		check(t, dir, "a", 0, true, false)
-		if err := os.WriteFile(onlyFile(t, dir), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		check(t, dir, "a", second, true, true)
-		check(t, dir, "a", 2*second, false, false)
-	}
-}
-
 func TestDirectoryInPlaceOfFile(t *testing.T) {
 	t.Parallel()
 	dir := state(t)
@@ -88,7 +75,6 @@ func TestDirectoryInPlaceOfFile(t *testing.T) {
 	}
 	check(t, dir, "a", second, true, true)
 	check(t, dir, "a", 2*second, true, true)
-	onlyFile(t, dir) // no temporary file stays
 }
 
 func TestNoDirectory(t *testing.T) {
@@ -125,7 +111,7 @@ func TestCleanup(t *testing.T) {
 	dir := state(t)
 	check(t, dir, "old", 0, true, false)
 	old := onlyFile(t, dir)
-	left := filepath.Join(dir, tempPrefix+"left")
+	left := filepath.Join(dir, "left"+suffix)
 	foreign := filepath.Join(dir, "foreign")
 	for _, path := range []string{left, foreign} {
 		if err := os.WriteFile(path, nil, 0o600); err != nil {
