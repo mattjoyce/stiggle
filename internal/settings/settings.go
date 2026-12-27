@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -116,6 +117,9 @@ func loadFile(ctx context.Context, workDir string, env yamlconfig.EnvBinding, op
 		}
 		return nil, fmt.Errorf("%s: cannot read settings file %q: %w", origin.Location(), path, err)
 	}
+	if onlyComments(raw) {
+		return nil, nil
+	}
 	root, err := yamlconfig.Read(path, raw)
 	if err != nil {
 		return nil, err
@@ -125,6 +129,17 @@ func loadFile(ctx context.Context, workDir string, env yamlconfig.EnvBinding, op
 		return nil, err
 	}
 	return []yamlconfig.Fragment{{Path: path, Raw: raw, Root: root}}, nil
+}
+
+// onlyComments reports whether a file sets nothing. The YAML parser rejects
+// such a file, but a user who comments out every line wants the defaults.
+func onlyComments(raw []byte) bool {
+	for line := range bytes.Lines(raw) {
+		if line = bytes.TrimSpace(line); len(line) > 0 && line[0] != '#' {
+			return false
+		}
+	}
+	return true
 }
 
 func defaultSetting(key, value string) yamlconfig.Override {

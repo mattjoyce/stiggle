@@ -39,6 +39,7 @@ func TestLoadPrecedence(t *testing.T) {
 		stale time.Duration
 	}{
 		{name: "defaults", addr: "0.0.0.0:8470", db: "stiggle.db", stale: 10 * time.Minute},
+		{name: "only comments", file: "# addr: x\n\n  # stale: 1m\n", addr: "0.0.0.0:8470", db: "stiggle.db", stale: 10 * time.Minute},
 		{name: "empty mapping", file: "{}\n", addr: "0.0.0.0:8470", db: "stiggle.db", stale: 10 * time.Minute},
 		{name: "file over defaults", file: fileSettings, addr: ":8101", db: "file.db", stale: time.Minute},
 		{
