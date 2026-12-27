@@ -7,58 +7,55 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/mattjoyce/stiggle/internal/update"
 )
 
+// lineLimit is the maximum length of a request body, so a longer line could not
+// be sent.
 const lineLimit = 64 * 1024
 
-type queued struct {
-	command update.Command
-	at      time.Time
-}
-
+// input reads the lines of the writer. Only its goroutine uses the other fields
+// until it closes commands.
 type input struct {
-	lines chan queued
-	done  chan struct{}
+	commands chan update.Command
 
-	// The reader publishes these fields by closing done.
-	finished time.Time
-	full     int
 	long     int
 	bad      int
 	firstBad string
 	readErr  error
 }
 
-func newInput() *input {
-	return &input{lines: make(chan queued, queueLimit), done: make(chan struct{})}
-}
-
 func (in *input) read(ctx context.Context, r io.Reader, parse func(string) (update.Command, error)) {
-	defer func() {
-		in.finished = time.Now()
-		close(in.done)
-		close(in.lines)
-	}()
+	defer close(in.commands)
 	reader := bufio.NewReaderSize(r, lineLimit+2)
 	line := 1
 	long := false
-	for ctx.Err() == nil {
+	for {
 		part, err := reader.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
 			long = true
 			continue
 		}
-		if bytes.HasSuffix(part, []byte("\n")) {
-			part = bytes.TrimSuffix(part[:len(part)-1], []byte("\r"))
-		}
+		part = bytes.TrimSuffix(bytes.TrimSuffix(part, []byte("\n")), []byte("\r"))
 		switch {
 		case long || len(part) > lineLimit:
 			in.long++
 		case len(bytes.TrimSpace(part)) != 0:
-			in.parse(line, string(part), parse)
+			cmd, err := parse(string(part))
+			if err != nil {
+				in.bad++
+				if in.bad == 1 {
+					in.firstBad = fmt.Sprintf("pipe line %d: %v", line, err)
+				}
+				break
+			}
+			// The engine never waits for the server, so this is quick.
+			select {
+			case in.commands <- cmd:
+			case <-ctx.Done():
+				return
+			}
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
@@ -71,35 +68,19 @@ func (in *input) read(ctx context.Context, r io.Reader, parse func(string) (upda
 	}
 }
 
-func (in *input) parse(line int, text string, parse func(string) (update.Command, error)) {
-	cmd, err := parse(text)
-	if err != nil {
-		in.bad++
-		if in.bad == 1 {
-			in.firstBad = fmt.Sprintf("Pipe line %d: %v", line, err)
-		}
-		return
-	}
-	select {
-	case in.lines <- queued{cmd, time.Now()}:
-	default:
-		in.full++
-	}
-}
-
 func (in *input) warnings() []string {
 	var messages []string
-	if in.firstBad != "" {
+	if in.bad > 0 {
 		messages = append(messages, in.firstBad)
 	}
 	if in.bad > 1 {
-		messages = append(messages, fmt.Sprintf("Pipe skipped %d more lines with parse errors.", in.bad-1))
+		messages = append(messages, fmt.Sprintf("pipe ignored %d more lines with a mistake", in.bad-1))
 	}
-	if in.long != 0 {
-		messages = append(messages, fmt.Sprintf("Pipe discarded lines longer than %d bytes (%d discarded).", lineLimit, in.long))
+	if in.long > 0 {
+		messages = append(messages, fmt.Sprintf("pipe discarded %d lines longer than %d bytes", in.long, lineLimit))
 	}
 	if in.readErr != nil {
-		messages = append(messages, fmt.Sprintf("Pipe could not read its input: %v", in.readErr))
+		messages = append(messages, fmt.Sprintf("pipe could not read its input: %v", in.readErr))
 	}
 	return messages
 }

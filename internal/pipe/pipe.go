@@ -1,4 +1,5 @@
-// Package pipe reads client commands without waiting for the server.
+// Package pipe sends the commands of a loop without a wait for the server
+// (SPEC.md section 9.3, rules 11 to 14).
 package pipe
 
 import (
@@ -11,259 +12,151 @@ import (
 )
 
 const (
-	interval     = time.Second
-	drainLimit   = 2 * time.Second
-	warningGrace = 50 * time.Millisecond
-	queueLimit   = 1024
+	// interval is the minimum time between two updates of one register, the
+	// maximum time of one Send, and the pause after a failure.
+	interval = time.Second
+	// lastTries is how long Run continues after the end of the input while the
+	// server does not answer. If it answers, Run sends all.
+	lastTries = 1500 * time.Millisecond
 )
 
-// Options provides the parser, the sender and an optional warning callback.
+// Options are the parts that Run does not know. No function can be nil.
 type Options struct {
+	// Parse gives a command with Tab and Source filled.
 	Parse func(line string) (update.Command, error)
-	Send  func(context.Context, update.Command) error
-	Warn  func(string)
+	// Send makes one attempt and obeys its context. An error means that the
+	// server does not answer: Run then waits before the next command.
+	Send func(context.Context, update.Command) error
+	// Warn must not wait. It gets a small number of messages at the end.
+	Warn func(string)
 }
 
-// Run drains in, sends commands in sequence and reports whether anything failed
-// or was discarded. Parse must fill Tab and Source. Send makes one attempt,
-// observes its context and writes any server warnings. Warn receives a bounded
-// set of diagnostics on exit. On failure or cancellation, Run can return
-// while a callback finishes. The caller owns in and can close it to release
-// a blocked Read after cancellation.
-func Run(ctx context.Context, in io.Reader, o Options) (failed bool) {
-	runCtx, cancel := context.WithCancel(ctx)
+// Run reads commands from r until its end and sends them in sequence. It
+// always continues to read, so that the writer never waits. It reports if
+// something failed or was discarded.
+//
+// If ctx ends, Run returns also when a read is blocked. The caller can close r
+// to stop that read.
+func Run(ctx context.Context, r io.Reader, o Options) (failed bool) {
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	in := &input{commands: make(chan update.Command)}
+	go in.read(ctx, r, o.Parse)
 
-	input := newInput()
-	go input.read(runCtx, in, o.Parse)
-
-	p := engine{
-		lines: input.lines,
-		eof:   input.done,
-		registers: registers{
-			next: make(map[registerKey]time.Time),
-		},
+	e := engine{send: o.Send}
+	if !e.run(ctx, in.commands) {
+		return true // The reader can still use the fields of in.
 	}
-	p.run(runCtx, input, o.Send)
-	cancel()
-	if ctx.Err() != nil {
-		return true
+	messages := append(in.warnings(), e.warnings()...)
+	for _, message := range messages {
+		o.Warn(message)
 	}
-	messages := p.warnings(input)
-	if o.Warn != nil && len(messages) > 0 {
-		report(ctx, o.Warn, messages, p.sendErrors != 0 || p.expired)
-	}
-	return len(messages) != 0 || ctx.Err() != nil
+	return len(messages) > 0
 }
 
+// engine is the one owner of all that waits.
 type engine struct {
-	lines <-chan queued
-	eof   <-chan struct{}
-	eofAt time.Time
+	send func(context.Context, update.Command) error
+	plan plan
 
-	registers registers
-	event     *update.Command
-	sending   <-chan error
-	started   time.Time
-	downUntil time.Time
-	degraded  bool
+	sending   chan error // nil if nothing is on its way
+	ended     time.Time  // the end of the input
+	downUntil time.Time  // the server did not answer
 
-	sendErrors int
-	firstError error
-	full       int
-	duringDown int
-	expired    bool
+	failures     int
+	firstFailure error
+	left         int
 }
 
-func (p *engine) run(ctx context.Context, input *input, send func(context.Context, update.Command) error) {
+// run gives false if ctx ended.
+func (e *engine) run(ctx context.Context, commands <-chan update.Command) bool {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
-	for ctx.Err() == nil {
-		// Check EOF and results even when the input is always ready.
-		select {
-		case <-p.eof:
-			p.finishInput(input)
-		default:
-		}
-		select {
-		case err := <-p.sending:
-			p.sent(err)
-		default:
-		}
-
-		now := time.Now()
-		limit := p.deadline()
-		if !limit.IsZero() && !now.Before(limit) {
-			p.expired = true
-			return
-		}
-		wake := p.dispatch(ctx, now, send)
-		if p.lines == nil && p.event == nil && p.sending == nil && len(p.registers.held) == 0 {
-			return
-		}
-		lines := p.lines
-		// Keep folding updates during a send until the next event or a value
-		// that is ready to send.
-		if p.event != nil || p.sending != nil && p.registers.ready(now) {
-			lines = nil
-		}
-		// dispatch can start a send, which has its own deadline.
-		timer.Stop()
-		var tick <-chan time.Time
-		if at := earlier(wake, p.deadline()); !at.IsZero() {
-			timer.Reset(at.Sub(now))
-			tick = timer.C
+	for {
+		var wake <-chan time.Time
+		if e.sending == nil {
+			now := time.Now()
+			if commands == nil && e.plan.size() == 0 {
+				return true
+			}
+			if e.outOfTime(now) {
+				e.left = e.plan.size()
+				return true
+			}
+			at := e.downUntil
+			if !now.Before(at) {
+				var cmd update.Command
+				var found bool
+				if cmd, at, found = e.plan.next(now, commands == nil); found {
+					e.start(ctx, cmd, now)
+				}
+			}
+			if e.sending == nil && !at.IsZero() {
+				timer.Reset(at.Sub(now))
+				wake = timer.C
+			}
 		}
 		select {
 		case <-ctx.Done():
-			return
-		case <-p.eof:
-			p.finishInput(input)
-		case err := <-p.sending:
-			p.sent(err)
-		case line, ok := <-lines:
-			if ok {
-				p.accept(line, time.Now())
+			return false
+		case cmd, open := <-commands:
+			if open {
+				e.plan.add(cmd)
 			} else {
-				p.lines = nil
+				commands, e.ended = nil, time.Now()
 			}
-		case <-tick:
+		case err := <-e.sending:
+			e.sending = nil
+			e.downUntil = time.Time{}
+			if err != nil {
+				e.downUntil = time.Now().Add(interval)
+				e.failures++
+				if e.firstFailure == nil {
+					e.firstFailure = err
+				}
+			}
+		case <-wake:
 		}
 	}
 }
 
-func (p *engine) finishInput(input *input) {
-	p.eofAt = input.finished
-	p.eof = nil
+// outOfTime is true if the server does not answer and the next attempt would
+// be too late.
+func (e *engine) outOfTime(now time.Time) bool {
+	if e.ended.IsZero() || e.downUntil.IsZero() {
+		return false
+	}
+	limit := e.ended.Add(lastTries)
+	return !now.Before(limit) || !e.downUntil.Before(limit)
 }
 
-func (p *engine) deadline() time.Time {
-	if p.eofAt.IsZero() {
-		return time.Time{}
-	}
-	limit := p.eofAt.Add(drainLimit)
-	if p.degraded {
-		return limit
-	}
-	if p.sending != nil {
-		// A healthy queue can take longer than the EOF limit to drain.
-		if end := p.started.Add(interval + warningGrace); end.After(limit) {
-			return end
-		}
-		return limit
-	}
-	return time.Time{}
-}
-
-func (p *engine) accept(line queued, now time.Time) {
-	cmd := line.command
-	switch cmd.Verb {
-	case update.Progress, update.Counter, update.Text:
-		if !p.registers.add(cmd, now) {
-			p.full++
-		}
-	default:
-		if line.at.Before(p.downUntil) {
-			p.duringDown++
-		} else {
-			p.event = &cmd
-		}
-	}
-}
-
-func (p *engine) dispatch(ctx context.Context, now time.Time, send func(context.Context, update.Command) error) time.Time {
-	if p.sending != nil {
-		return time.Time{}
-	}
-	if now.Before(p.downUntil) {
-		return p.downUntil
-	}
-	flush := p.lines == nil || p.event != nil && p.event.Verb != update.Log
-	cmd, wake, ok := p.registers.take(now, flush)
-	if !ok {
-		if p.event == nil {
-			return wake
-		}
-		cmd = *p.event
-		p.event = nil
+func (e *engine) start(ctx context.Context, cmd update.Command, now time.Time) {
+	limit := now.Add(interval)
+	if last := e.ended.Add(lastTries); !e.ended.IsZero() && !e.downUntil.IsZero() && last.Before(limit) {
+		limit = last
 	}
 	result := make(chan error, 1)
-	p.sending = result
-	p.started = now
+	e.sending = result
 	go func() {
-		attempt, cancel := context.WithTimeout(ctx, interval)
+		ctx, cancel := context.WithDeadline(ctx, limit)
 		defer cancel()
-		result <- send(attempt, cmd)
+		result <- e.send(ctx, cmd)
 	}()
-	return time.Time{}
 }
 
-func (p *engine) sent(err error) {
-	p.sending = nil
-	p.degraded = err != nil
-	if err == nil {
-		return
+func (e *engine) warnings() []string {
+	var messages []string
+	if e.failures > 0 {
+		messages = append(messages, fmt.Sprintf("pipe lost %d updates. The first error: %v", e.failures, e.firstFailure))
 	}
-	p.downUntil = time.Now().Add(interval)
-	p.sendErrors++
-	if p.firstError == nil {
-		p.firstError = err
+	if e.left > 0 {
+		messages = append(messages, fmt.Sprintf("pipe did not send the last %d updates, because the server does not answer", e.left))
 	}
-	if p.event != nil {
-		p.duringDown++
-		p.event = nil
+	if n := e.plan.lostLogs; n > 0 {
+		messages = append(messages, fmt.Sprintf("pipe discarded %d log lines, because they came too quickly", n))
 	}
-}
-
-func (p *engine) warnings(input *input) []string {
-	messages := input.warnings()
-	if n := input.full + p.full; n != 0 {
-		messages = append(messages, fmt.Sprintf("Pipe discarded %d updates because its queue was full.", n))
-	}
-	if p.sendErrors != 0 {
-		messages = append(messages, fmt.Sprintf("Pipe could not send every update (%d failed). First error was %v", p.sendErrors, p.firstError))
-	}
-	if p.duringDown != 0 {
-		messages = append(messages, fmt.Sprintf("Pipe discarded %d events while the server was down.", p.duringDown))
-	}
-	if p.expired {
-		n := len(p.lines) + len(p.registers.held)
-		if p.event != nil {
-			n++
-		}
-		if p.sending != nil {
-			n++
-		}
-		messages = append(messages, fmt.Sprintf("Pipe stopped waiting for the server at end of input. Pending updates (%d) may be lost.", n))
+	if n := e.plan.lostEvents + e.plan.lostValues; n > 0 {
+		messages = append(messages, fmt.Sprintf("pipe discarded %d updates, because too many waited for the server", n))
 	}
 	return messages
-}
-
-func report(ctx context.Context, warn func(string), messages []string, degraded bool) {
-	if degraded {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, warningGrace)
-		defer cancel()
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for _, message := range messages {
-			if ctx.Err() != nil {
-				return
-			}
-			warn(message)
-		}
-	}()
-	select {
-	case <-done:
-	case <-ctx.Done():
-	}
-}
-
-func earlier(a, b time.Time) time.Time {
-	if a.IsZero() || !b.IsZero() && b.Before(a) {
-		return b
-	}
-	return a
 }

@@ -29,7 +29,7 @@ func start(t *testing.T, parse func(string) (update.Command, error), send func(c
 	t.Helper()
 	reader, writer := io.Pipe()
 	t.Cleanup(func() { _ = writer.Close() })
-	s := &session{writer: writer, done: make(chan bool, 1), sent: make(chan update.Command, 2048)}
+	s := &session{writer: writer, done: make(chan bool, 1), sent: make(chan update.Command, 8192)}
 	go func() {
 		s.done <- Run(t.Context(), reader, Options{
 			Parse: parse,
@@ -225,7 +225,9 @@ func TestCounterCoalescing(t *testing.T) {
 		{"text after increment", []update.Command{inc(3), text}, []update.Command{text}},
 		{"different sources", []update.Command{inc(2), counter("other", 3, false), counter("other", 5, false)},
 			[]update.Command{inc(2), counter("other", 8, false)}},
-		{"overflow", []update.Command{largest, largest, inc(-math.MaxFloat64)}, []update.Command{largest, largest, inc(-math.MaxFloat64)}},
+		{"sources in turn", []update.Command{inc(1), counter("other", 1, false), inc(1), counter("other", 1, false)},
+			[]update.Command{inc(2), counter("other", 2, false)}},
+		{"overflow", []update.Command{largest, largest}, []update.Command{largest, largest}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -258,21 +260,26 @@ func TestLogOrderAndBarriers(t *testing.T) {
 		end := update.Command{Verb: update.End, Tab: first.Tab, Source: first.Source}
 		timer := update.Command{Verb: "timer", Tab: first.Tab, Source: first.Source, Name: "clock"}
 		s := start(t, commandsByLine(first, second, next, otherNext, log1, log2, status, remove, end, timer), nil)
-		s.write(t, "0\n1\n2\n3\n4\n5\n6\n2\n7\n2\n8\n2\n9\n")
+		s.write(t, "0\n1\n")
+		synctest.Wait()
+		s.write(t, "2\n3\n4\n5\n") // The values must wait, the logs not.
+		synctest.Wait()
+		s.write(t, "6\n2\n7\n2\n8\n2\n9\n")
 		s.finish(t, false)
 		wantCommands(t, s.commands(), []update.Command{first, second, log1, log2, next, otherNext, status, next, remove, next, end, next, timer})
 	})
 }
 
-func TestRecoversWithHeldIncrements(t *testing.T) {
+// A failure loses only the command that was on its way.
+func TestRecoversWithAllThatWaited(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		inc := counter("worker", 1, false)
 		offline, _ := logCommand("offline")
-		discard, _ := logCommand("discard")
+		later, _ := logCommand("later")
 		online, _ := logCommand("online")
 		end := update.Command{Verb: update.End, Tab: inc.Tab, Source: inc.Source}
-		s := start(t, commandsByLine(inc, offline, discard, online, end), func(_ context.Context, cmd update.Command) error {
+		s := start(t, commandsByLine(inc, offline, later, online, end), func(_ context.Context, cmd update.Command) error {
 			if cmd == offline {
 				return errors.New("unavailable")
 			}
@@ -288,8 +295,8 @@ func TestRecoversWithHeldIncrements(t *testing.T) {
 		synctest.Wait()
 		s.write(t, "3\n")
 		s.finish(t, true)
-		wantCommands(t, s.commands(), []update.Command{inc, offline, counter("worker", 3, false), online})
-		wantWarnings(t, s.warnings, "1 failed", "discarded 2 events")
+		wantCommands(t, s.commands(), []update.Command{inc, offline, counter("worker", 2, false), later, end, online, inc})
+		wantWarnings(t, s.warnings, "lost 1 updates")
 	})
 }
 
@@ -307,8 +314,7 @@ func TestHangingSendsDoNotBlockWriter(t *testing.T) {
 		s.write(t, "1\n")
 		synctest.Wait()
 		at := time.Now()
-		// This write exceeds the read buffer, even though the last line is blank.
-		s.write(t, strings.Repeat("0\n", queueLimit+40)+strings.Repeat(" ", lineLimit)+"\n")
+		s.write(t, strings.Repeat("0\n", maxWaiting+40))
 		if time.Since(at) != 0 {
 			t.Fatal("first hanging send delayed the writer")
 		}
@@ -322,12 +328,11 @@ func TestHangingSendsDoNotBlockWriter(t *testing.T) {
 			t.Fatal("second hanging send delayed the writer")
 		}
 		s.finish(t, true)
-		if elapsed := time.Since(at); elapsed != 2*time.Second {
-			t.Errorf("EOF during a hang took %v, want 2s", elapsed)
+		if elapsed := time.Since(at); elapsed != time.Second {
+			t.Errorf("EOF during a hang took %v, want 1s", elapsed)
 		}
 		wantCommands(t, s.commands(), []update.Command{log, inc})
-		wantWarnings(t, s.warnings, "discarded 40 updates because its queue was full",
-			"2 failed", "discarded 1025 events", "Pending updates (1)")
+		wantWarnings(t, s.warnings, "lost 2 updates", "the last 1025 updates", "discarded 41 log lines")
 	})
 }
 
@@ -402,7 +407,7 @@ func TestInputLimitsAndLineNumbers(t *testing.T) {
 		if !failed || !slices.Equal(sent, []string{maxLine, "last"}) {
 			t.Errorf("failed = %v, lengths of sent lines = %v", failed, sentLengths(sent))
 		}
-		wantWarnings(t, warnings, "line 4: unknown command", "99999 more lines", "65536 bytes (1 discarded)")
+		wantWarnings(t, warnings, "line 4: unknown command", "99999 more lines", "discarded 1 lines longer than 65536")
 	})
 }
 
@@ -430,31 +435,53 @@ func TestReadErrorStillFlushesLastLine(t *testing.T) {
 	})
 }
 
-func TestSlowWarningCannotHoldFailedRun(t *testing.T) {
+// The server refuses at once, and then does not answer the last attempt.
+func TestEndWithoutServer(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		started := make(chan struct{})
-		release := make(chan struct{})
-		defer close(release)
-		done := make(chan bool, 1)
+		n := 0
+		s := start(t, logCommand, func(ctx context.Context, _ update.Command) error {
+			if n++; n == 1 {
+				return errors.New("refused")
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		})
 		at := time.Now()
-		go func() {
-			done <- Run(t.Context(), strings.NewReader("line\n"), Options{
-				Parse: logCommand,
-				Send: func(ctx context.Context, _ update.Command) error {
-					<-ctx.Done()
-					return ctx.Err()
-				},
-				Warn: func(string) {
-					close(started)
-					<-release
-				},
-			})
-		}()
-		<-started
-		if failed, elapsed := <-done, time.Since(at); !failed || elapsed > 2*time.Second {
-			t.Errorf("failed = %v, took %v with blocked Warn", failed, elapsed)
+		s.write(t, "one\ntwo\nthree\n")
+		s.finish(t, true)
+		if elapsed := time.Since(at); elapsed != lastTries {
+			t.Errorf("took %v, want %v", elapsed, lastTries)
 		}
+	})
+}
+
+// Too many events: the newest is kept, and no value is lost with an old event.
+func TestManyEvents(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		inc := counter("worker", 1, false)
+		status := update.Command{Verb: update.Status, Tab: inc.Tab, Source: inc.Source, Name: "state", State: "running"}
+		last := status
+		last.State = "ok"
+		release := make(chan struct{})
+		s := start(t, commandsByLine(inc, status, last), func(context.Context, update.Command) error {
+			<-release
+			return nil
+		})
+		const n = maxWaiting + 500
+		s.write(t, strings.Repeat("0\n1\n", n)+"2\n")
+		synctest.Wait()
+		close(release)
+		s.finish(t, true)
+		total := 0.0
+		for _, cmd := range s.commands() {
+			total += cmd.Value
+		}
+		if got := s.received[len(s.received)-1]; total != n || got != last {
+			t.Errorf("total = %v, want %v; last = %+v", total, n, got)
+		}
+		wantWarnings(t, s.warnings, "too many waited")
 	})
 }
 
