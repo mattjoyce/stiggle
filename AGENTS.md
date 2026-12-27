@@ -29,6 +29,17 @@ path/to/go-quality/check.sh .
 
 It runs formatting, `go vet`, `golangci-lint`, `govulncheck` and `go test -race -count=1 -shuffle=on`. Do not weaken the gate or add a `nolint` to pass it without saying so in your report.
 
+The page has its own tests. They need Node 22 or later and no packages:
+
+```bash
+node --test internal/page/test/*.test.js    # the rules of the state and the connection, also in CI
+node internal/page/test/browser.js          # the page in a real Chrome, with its own server; not in CI
+```
+
+Run both when you change `internal/page` or the API. `browser.js` starts Chrome without a window and with a new profile. Set `CHROME` if it does not find the program. Give it a directory to get screenshots.
+
+The page is plain ES modules in `internal/page/static`, with no build step. `static/page.js` describes its parts. Do not edit `static/lib`: `internal/page/vendor.js` makes it.
+
 No tool can check these, so they are instructions:
 
 - Do not log an error and also return it.
