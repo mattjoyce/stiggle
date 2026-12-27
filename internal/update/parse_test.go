@@ -77,6 +77,23 @@ func TestParseWarnings(t *testing.T) {
 	}
 }
 
+func TestTextIsNotACommand(t *testing.T) {
+	t.Parallel()
+	if cmd, _, err := Parse([]string{"--strict", "--", "rm", "files"}); err == nil || !cmd.Strict {
+		t.Errorf("= %+v, %v, want an error", cmd, err)
+	}
+}
+
+// A blank target would select the tab or the source of a different writer.
+func TestBlankTarget(t *testing.T) {
+	t.Parallel()
+	for _, option := range []string{"--tab", "--source"} {
+		if cmd, _, err := Parse([]string{"rm", "files", option, "  "}); err == nil {
+			t.Errorf("%s with a blank = %+v, want an error", option, cmd)
+		}
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	t.Parallel()
 	for line, want := range map[string]string{

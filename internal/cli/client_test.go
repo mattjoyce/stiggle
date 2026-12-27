@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,9 @@ func TestUse(t *testing.T) {
 	}
 	if code, _ := w.run("", "use", "--strict"); code != 1 {
 		t.Error("use without a tab is not a failure")
+	}
+	if code, out := w.run("", "use", "--dry-run", "--strict"); code != 1 || strings.Contains(out, "go to tab") {
+		t.Errorf("use --dry-run = %d, %q", code, out)
 	}
 }
 
@@ -194,14 +198,14 @@ func (s stuck) Write(p []byte) (int, error) { <-s.release; return len(p), nil }
 
 func TestStandardErrorNotRead(t *testing.T) {
 	t.Parallel()
-	for _, command := range []string{"unknown", "pipe"} {
+	for _, command := range []string{"unknown", "pipe", "help"} {
 		t.Run(command, func(t *testing.T) {
 			t.Parallel()
 			w := newWriter(t)
 			out := stuck{make(chan struct{})}
 			defer close(out.release)
 			start := time.Now()
-			code := runClient([]string{command}, 0, w.process(strings.Repeat("bad line\n", 50_000), io.Discard, out))
+			code := runClient([]string{command}, 0, w.process(strings.Repeat("bad line\n", 50_000), out, out))
 			if took := time.Since(start); code != 0 || took > 2*time.Second {
 				t.Errorf("= %d in %v", code, took)
 			}
@@ -364,5 +368,40 @@ func TestPipeReports(t *testing.T) {
 	}
 	if got := w.value("my-project", "p"); got != (state.Progress{Value: 100, Total: 100}) {
 		t.Errorf("p = %+v", got)
+	}
+}
+
+// The word serve in a mistake of a writer must not stop the script.
+func TestServeInAScript(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"typo", "serve"}, {"typo", "--tab", "x", "serve"}, {"--", "serve"}} {
+		var out bytes.Buffer
+		if code := Run(args, nil, &out, &out); code != 0 || out.Len() == 0 {
+			t.Errorf("Run(%q) = %d, %q", args, code, out.String())
+		}
+	}
+}
+
+// It changes the work directory of the process, so it is not parallel.
+func TestRemovedWorkDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not remove a directory that is in use")
+	}
+	dir := filepath.Join(t.TempDir(), "job")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if got, err := workDir(); err != nil || filepath.Base(got) != "job" {
+		t.Errorf("workDir() = %q, %v", got, err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := workDir(); err == nil {
+		t.Errorf("workDir() = %q for a new directory with the old name", got)
 	}
 }

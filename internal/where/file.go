@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mattjoyce/stiggle/internal/name"
 )
@@ -72,7 +73,7 @@ func readTab(path string) (tab, warning string) {
 	if err != nil {
 		return unusable("cannot be read", "correct its permissions or remove it")
 	}
-	if bytes.IndexByte(data, 0) >= 0 {
+	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) && len(data) <= maxFile {
 		return unusable("is not plain UTF-8 text", rewrite)
 	}
 
@@ -83,6 +84,9 @@ func readTab(path string) (tab, warning string) {
 			return unusable("has no short line with a name", rewrite)
 		}
 		if line = strings.TrimSpace(line); line != "" {
+			if _, _, err := name.Tab(line); err != nil {
+				return unusable("has no character that a tab name can have", rewrite)
+			}
 			return line, ""
 		}
 		text = rest

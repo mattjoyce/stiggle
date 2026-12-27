@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -43,7 +45,7 @@ func runClient(args []string, at int, p process) int {
 	if at >= 0 {
 		verb = args[at]
 	}
-	if verb == "pipe" {
+	if verb == "pipe" && !wantsHelp(args, at) {
 		return exitCode(args, runPipe(slices.Concat(args[:at], args[at+1:]), p))
 	}
 	done := make(chan bool, 1)
@@ -56,10 +58,16 @@ func runClient(args []string, at int, p process) int {
 			}
 			done <- ok
 		}()
-		switch verb {
-		case "use":
+		switch {
+		case wantsHelp(args, at):
+			_, _ = io.WriteString(p.stdout, usage)
+			ok = true
+		case len(args) == 0:
+			_, _ = io.WriteString(p.stderr, usage)
+			ok = true
+		case verb == "use":
 			ok = p.use(slices.Concat(args[:at], args[at+1:]))
-		case "tabs":
+		case verb == "tabs":
 			ok = p.tabs(slices.Concat(args[:at], args[at+1:]))
 		default:
 			ok = p.update(args)
@@ -113,7 +121,7 @@ func (p process) update(args []string) bool {
 	cmd.Tab, cmd.Source = place.Tab, place.Source
 
 	if cmd.Every > 0 && !complete(cmd) {
-		send, err := every.Allow(p.every, server.Redacted()+"\x00"+registerKey(cmd), cmd.Every, p.now())
+		send, err := every.Allow(p.every, strings.TrimRight(server.Redacted(), "/")+"\x00"+registerKey(cmd), cmd.Every, p.now())
 		if err != nil {
 			p.warn(err.Error())
 		}
@@ -153,9 +161,33 @@ func registerKey(cmd update.Command) string {
 	return tab + "\x00" + register
 }
 
+// workDir gives the work directory. The path can be of a new directory with the
+// name of the old one, which was removed. It then belongs to a different
+// writer, so it is an error.
+func workDir() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	byName, err := os.Stat(dir)
+	if err != nil {
+		return "", err
+	}
+	here, err := os.Stat(".")
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(byName, here) {
+		return "", errors.New("the work directory was removed")
+	}
+	return dir, nil
+}
+
 func (p process) use(args []string) bool {
+	options, _ := cutText(args)
 	words := positional(args)
-	if len(words) != 1 {
+	isOption := func(arg string) bool { return strings.HasPrefix(arg, "-") && arg != "--strict" }
+	if len(words) != 1 || slices.ContainsFunc(options, isOption) {
 		p.warn("use needs one tab name. Example: stiggle use anam.ingest")
 		return false
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -173,5 +174,55 @@ func TestStartFailures(t *testing.T) {
 	}
 	if err := serve.Run(t.Context(), []string{"--help"}, noEnv, dir, io.Discard); !errors.Is(err, settings.ErrHelp) {
 		t.Errorf("--help gave %v, want ErrHelp", err)
+	}
+}
+
+type stuck struct{ release chan struct{} }
+
+func (s stuck) Write(p []byte) (int, error) { <-s.release; return len(p), nil }
+
+// Nobody reads the output: the server must still serve and stop.
+func TestOutputNotRead(t *testing.T) {
+	t.Parallel()
+	free, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	if err := free.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	out := stuck{make(chan struct{})}
+	defer close(out.release)
+	result := make(chan error, 1)
+	workDir := t.TempDir()
+	go func() { result <- serve.Run(ctx, []string{"--addr", address}, noEnv, workDir, out) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/api/tabs", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err == nil {
+			_ = response.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the server does not answer: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Errorf("Run = %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("the server did not stop")
 	}
 }

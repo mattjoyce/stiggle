@@ -375,7 +375,7 @@ func TestUpdateIsNeverSentTwoTimes(t *testing.T) {
 					_, _ = io.Copy(io.Discard, request.Body)
 					requests.Add(1)
 					if i == 0 {
-						_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}")
+						_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 25\r\n\r\n{\"ok\":true,\"warnings\":[]}")
 					}
 				}
 				if reset {
@@ -402,6 +402,8 @@ func TestStrangeReplies(t *testing.T) {
 	}{
 		"web page":       {200, "<html>", "is not from Stiggle"},
 		"other JSON":     {200, `{"status":"up"}`, "is not from Stiggle"},
+		"only ok":        {200, `{"ok":true}`, "is not from Stiggle"},
+		"other tabs":     {200, `["wrong tab"]`, "is not from Stiggle"},
 		"null":           {200, "null", "is not from Stiggle"},
 		"empty":          {200, "", "is not from Stiggle"},
 		"not found":      {404, "404 page not found", "(code 404) is not from Stiggle"},

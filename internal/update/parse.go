@@ -62,8 +62,9 @@ func Parse(args []string) (Command, []string, error) {
 	if plain < 0 {
 		plain = len(words)
 	}
-	if len(words) == 0 {
-		return cmd, nil, errors.New("there is no command. Example: " + examples[Progress])
+	if len(words) == 0 || plain == 0 {
+		// The text of a writer must not be done as a command: -- rm files.
+		return cmd, nil, errors.New("there is no command before the text. Example: " + examples[Progress])
 	}
 
 	cmd.Verb = Verb(words[0])
@@ -178,7 +179,7 @@ func (c *Command) options(values map[string]string) ([]string, error) {
 	warn := func(format string, args ...any) { warnings = append(warnings, fmt.Sprintf(format, args...)) }
 
 	for _, key := range []string{"--tab", "--source"} {
-		if value, found := values[key]; found && value == "" {
+		if value, found := values[key]; found && strings.TrimSpace(value) == "" {
 			return nil, fmt.Errorf("the option %s has no value. Example: stiggle log %s my-name \"Parsed batch 4\"", key, key)
 		}
 	}

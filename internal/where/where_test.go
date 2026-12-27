@@ -176,6 +176,8 @@ func TestUnusableFile(t *testing.T) {
 		"white then far": strings.Repeat(" ", 2000) + "late\n",
 		"UTF-16":         "\xff\xfea\x00\n\x00",
 		"directory":      "",
+		"no name":        "###\n",
+		"not UTF-8":      "valid\xffoops\n",
 	} {
 		root := t.TempDir()
 		setFile(t, root, "above\n")

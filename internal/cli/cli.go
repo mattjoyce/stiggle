@@ -51,22 +51,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if at >= 0 && args[at] == "serve" {
 		return runServe(slices.Concat(args[:at], args[at+1:]), stdout, stderr)
 	}
-	if wantsHelp(args, at) {
-		_, _ = io.WriteString(stdout, usage)
-		return 0
-	}
-	if len(args) == 0 {
-		_, _ = io.WriteString(stderr, usage)
-		return 0
-	}
-	// A supervisor must not read a mistake before serve as success.
-	if options, _ := cutText(args); (at < 0 || !known(args[at])) && slices.Contains(options, "serve") {
+	// A supervisor must not read a mistake in an option before serve as success.
+	// With a different first word, this can be the script of a writer.
+	options, _ := cutText(args)
+	if len(options) > 0 && strings.HasPrefix(options[0], "-") && (at < 0 || !known(args[at])) && slices.Contains(options, "serve") {
 		_, _ = fmt.Fprintf(stderr, "stiggle: unknown word %.64q before serve. Run 'stiggle -h' for usage.\n", args[0])
 		return 1
 	}
 	return runClient(args, at, process{
 		stdin: stdin, stdout: stdout, stderr: stderr,
-		lookupEnv: os.LookupEnv, workDir: os.Getwd, hostname: os.Hostname,
+		lookupEnv: os.LookupEnv, workDir: workDir, hostname: os.Hostname,
 		every: every.Dir(), now: time.Now,
 	})
 }

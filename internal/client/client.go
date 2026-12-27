@@ -134,7 +134,7 @@ func (c *Client) Send(ctx context.Context, cmd update.Command) ([]string, error)
 		OK       bool     `json:"ok"`
 		Warnings []string `json:"warnings"`
 	}
-	if status != http.StatusOK || json.Unmarshal(raw, &reply) != nil || !reply.OK {
+	if status != http.StatusOK || json.Unmarshal(raw, &reply) != nil || !reply.OK || reply.Warnings == nil {
 		return nil, c.refused(status, raw)
 	}
 	return cleanAll(append(warnings, reply.Warnings...)), nil
@@ -150,8 +150,10 @@ func (c *Client) Tabs(ctx context.Context) ([]string, error) {
 	if status != http.StatusOK || json.Unmarshal(raw, &tabs) != nil || tabs == nil {
 		return nil, c.refused(status, raw)
 	}
-	for i := range tabs {
-		tabs[i] = clean(tabs[i])
+	for _, tab := range tabs {
+		if correct, _, err := name.Tab(tab); err != nil || correct != tab {
+			return nil, c.refused(status, raw)
+		}
 	}
 	return tabs, nil
 }
@@ -281,7 +283,11 @@ func (c *Client) refused(status int, raw []byte) error {
 			c.address(), status)
 	}
 	// The example of the server is an HTTP request. It would not help here.
-	return errors.New("the server rejected the update: " + clean(reply.Error))
+	message := "the server rejected the update: " + clean(reply.Error)
+	if status == http.StatusServiceUnavailable {
+		return &DownError{NotSent: true, message: message} // It stops, and did not use the update.
+	}
+	return errors.New(message)
 }
 
 // address is the URL of the server without its user name and password.

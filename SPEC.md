@@ -264,8 +264,8 @@ Options for all update commands: `--tab <tab>`, `--source <name>`, `--size <size
 An option can be at any position before `--`. The client reads all that comes after `--` as text. When a script sends text from a variable, it puts `--` before the text. Example: `stiggle log -- "$MESSAGE"`. The same rule applies to each line of `pipe`.
 
 1. A word that starts with `--` and is not an option is sent as text with a warning, if the command has text. In all other places it is an error and nothing is sent.
-2. The option `--tab` or `--source` without a value is an error. An incorrect value of a different option is ignored with a warning.
-3. In a line of `pipe`, quotes divide words as in a shell. After `--`, the rest of the line is sent exactly as it is written. The client does not expand variables.
+2. The command is always before `--`. The option `--tab` or `--source` without a value, or with an empty value, is an error. An incorrect value of a different option is ignored with a warning.
+3. In a line of `pipe`, a quote at the start of a word or of an option value keeps words together, until the same quote. All other quotes and backslashes are text, as in `can't` and `C:\new`. After `--`, the rest of the line is sent exactly as it is written. The client does not expand variables.
 4. `-h` directly after the command shows the help.
 
 Examples:
@@ -288,7 +288,7 @@ stiggle end
 6. Writers in the same project directory on the same computer use the same source. A writer that must be separate sets `STIGGLE_SOURCE`.
 7. The client reads the server address from the environment variable `STIGGLE_URL`. The default is `http://localhost:8470`.
 8. A name that the client makes from a directory or a computer is corrected without a warning. If no character is left, the name is `unnamed`.
-9. The nearest `.stiggle` entry ends the search, also when it cannot be used. The client then writes a warning and uses the name of the work directory.
+9. The nearest `.stiggle` entry ends the search, also when it cannot be used or contains no usable name. The client then writes a warning and uses the name of the work directory.
 10. If the server address is not a correct URL, the client writes a warning and sends nothing. The exit code obeys section 9.3.
 
 ### 9.3 Failure and rate
@@ -302,7 +302,7 @@ stiggle end
 7. With the option `--every <duration>`, the client sends the update only if the last update of that register was sent before that duration. The client keeps the time of the last send in a temporary file. It records the time before the send. If the file cannot be used, the client sends the update and writes a warning.
 8. The option `--every` applies only to `progress` and `counter` with `set`. For other commands, the client ignores the option and writes a warning.
 9. The client always sends a `progress` update in which `value` is equal to or more than `total`, also with `--every`.
-10. `--every` can skip the last `counter` value of a loop. After the loop, send that value again without the option.
+10. The update of rule 9 is not recorded, so a new start is shown at once. `--every` can skip the last `counter` value of a loop. After the loop, send that value again without the option.
 11. The command `stiggle pipe` reads commands from the standard input stream, one command on each line, without the word `stiggle`. It uses one connection. It sends all log lines. Use it for loops with many steps.
 12. `pipe` sends a maximum of one update each second for each `progress`, `counter` and `text` register. It holds the newest value and sends it when that second ends, also when no more input arrives.
 13. `pipe` combines the held commands of one `counter` into one command with the same result. It does not lose an `inc`.
@@ -597,5 +597,7 @@ Contents: section 11.
 | 42 | Who corrects names? | The server, and the client before it makes the path of a request. `rm ..` must not become the removal of a tab. |
 | 43 | How long can a slow server hold a script at the end of `pipe`? | 10 seconds. The shell waits for `pipe`, so this is a delay of the writer. The last values and states have priority over the log lines. |
 | 44 | What does a combined `inc` of two writers show as its source? | The writer whose command is sent last. The value is correct, and each writer is recorded. |
+| 45 | When does a mistake with `serve` give exit code 1? | When the first word is an option, because a supervisor starts the server like that. In all other cases it can be the script of a writer, and the exit code is 0. |
+| 46 | What occurs when the work directory was removed? | Its name does not count, because a new directory with that name belongs to a different writer. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 44 are from 2026-12-28.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 46 are from 2026-12-28.

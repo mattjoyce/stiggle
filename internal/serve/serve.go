@@ -57,7 +57,9 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	// request, so other requests continue and get the time to finish.
 	server.RegisterOnShutdown(endStreams)
 
-	_, _ = fmt.Fprintf(out, "stiggle: listening on http://%s. The data is in memory only and is lost when the server stops.\n", listener.Addr())
+	say, finish := speaker(out)
+	defer finish()
+	say(fmt.Sprintf("stiggle: listening on http://%s. The data is in memory only and is lost when the server stops.\n", listener.Addr()))
 
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
@@ -74,13 +76,33 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	if errors.Is(err, context.DeadlineExceeded) {
 		// The stop was asked for, so a writer that sends its request too slowly
 		// does not make it a failure. Its request was not accepted.
-		_, _ = fmt.Fprintln(out, "stiggle: stopped before each request was complete.")
+		say("stiggle: stopped before each request was complete.\n")
 		err = server.Close()
 	}
 	if err != nil {
 		return fmt.Errorf("the server did not stop cleanly: %w", err)
 	}
 	return nil
+}
+
+// speaker writes messages without a wait, because nobody reads some outputs.
+// The server must then also serve and stop. The function finish gives the last
+// message a short time. Run says a maximum of two messages.
+func speaker(out io.Writer) (say func(string), finish func()) {
+	queue, done := make(chan string, 2), make(chan struct{})
+	go func() {
+		defer close(done)
+		for message := range queue {
+			_, _ = io.WriteString(out, message)
+		}
+	}()
+	return func(message string) { queue <- message }, func() {
+		close(queue)
+		select {
+		case <-done:
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // newServer limits the time of each part of a request.
