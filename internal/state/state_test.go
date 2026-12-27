@@ -611,3 +611,17 @@ func TestRemovalOfNothing(t *testing.T) {
 	f.ok(f.core.ClearLog(at(0), "t"))()
 	equal(t, "an empty log gives no event", f.take(), []string{})
 }
+
+func TestCapitalLettersInLevelAndSize(t *testing.T) {
+	t.Parallel()
+	for raw, want := range map[string]string{"ERROR": "error", "Warn": "warn", "INFO": "info", "FATAL": "info"} {
+		if got, warnings := correctLevel(raw); got != want || len(warnings) != 1 {
+			t.Errorf("correctLevel(%q) = %q, %q, want %q and one warning", raw, got, warnings, want)
+		}
+	}
+	for raw, want := range map[string]Size{"Wide": "wide", "HUGE": ""} {
+		if got, warnings := correctSize(raw); got != want || len(warnings) != 1 {
+			t.Errorf("correctSize(%q) = %q, %q, want %q and one warning", raw, got, warnings, want)
+		}
+	}
+}

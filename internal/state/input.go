@@ -133,7 +133,7 @@ func (in SetStatus) next(Value) (Value, []string, error) {
 		if !knownState(state) {
 			return nil, nil, reject("The state %s is not known; send one of idle, running, ok, warn, error, blocked.", quote(in.State))
 		}
-		warnings = append(warnings, fmt.Sprintf("The state %q was changed to %q; send %q next time.", in.State, state, state))
+		warnings = append(warnings, lowered("state", in.State, state))
 	}
 	text, cutWarnings := cut(in.Text, MaxValueText)
 	return Status{State: state, Text: text}, append(warnings, cutWarnings...), nil
@@ -161,6 +161,11 @@ func correctSize(raw string) (Size, []string) {
 	case "", "small", "medium", "large", "wide":
 		return Size(raw), nil
 	}
+	if lower := strings.ToLower(raw); lower != raw {
+		if size, warnings := correctSize(lower); warnings == nil {
+			return size, []string{lowered("size", raw, lower)}
+		}
+	}
 	return "", []string{fmt.Sprintf("The size %s is not known and was ignored; send small, medium, large or wide next time.", quote(raw))}
 }
 
@@ -171,7 +176,16 @@ func correctLevel(raw string) (string, []string) {
 	case "info", "warn", "error":
 		return raw, nil
 	}
+	if lower := strings.ToLower(raw); lower != raw {
+		if level, warnings := correctLevel(lower); warnings == nil {
+			return level, []string{lowered("level", raw, lower)}
+		}
+	}
 	return "info", []string{fmt.Sprintf("The level %s is not known and was changed to \"info\"; send info, warn or error next time.", quote(raw))}
+}
+
+func lowered(field, raw, lower string) string {
+	return fmt.Sprintf("The %s %q was changed to %q; send %q next time.", field, raw, lower, lower)
 }
 
 // cut limits text to a number of characters.

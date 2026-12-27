@@ -95,7 +95,7 @@ The user only reads the page. The user does not send commands to agents through 
 1. The state `blocked` means that the writer waits for the user.
 2. An update with `inc` can be lost or sent two times. This is permitted. The client does not send an update again.
 3. The page calculates the display of timers and countdowns. A writer does not send an update for each second.
-4. The server changes an unknown `state` to lowercase letters. If it is then not a permitted state, the server rejects the update and the error gives the permitted states. The register does not change.
+4. The server changes a `state`, a `size` and a `level` to lowercase letters and puts a warning in the reply. If a `state` is then not a permitted state, the server rejects the update and the error gives the permitted states. The register does not change.
 5. An unknown `size` is ignored and an unknown `level` becomes `info`. The server puts a warning in the reply.
 6. A `total` of 0 is permitted. The value is then 0 and the page shows no percentage. A `total` below 0 becomes 0 and the server puts a warning in the reply.
 7. If a `counter` update has `set` and `inc`, the server uses `set` and puts a warning in the reply.
@@ -562,7 +562,7 @@ Contents: section 11.
 | 24 | Are all parts of the automatic checks fixed to one version? | No. The actions and the go-quality workflow are fixed by commit. The rules of go-quality, its installer and the runner image can change. This is satisfactory while the checks do not publish a program. Examine it again at R4.2. |
 
 | 25 | What occurs with an unknown `state`? | The update is rejected and the error gives the permitted states. The server cannot select a correct state for the writer, and an incorrect state misleads the user. |
-| 26 | What occurs with an unknown `size` or `level`? | The size is ignored. The level becomes `info`. The reply contains a warning. |
+| 26 | What occurs with an unknown `size` or `level`? | `ERROR` is `error`: capital letters are corrected. If it is still not known, the size is ignored and the level becomes `info`. The reply contains a warning. |
 | 27 | What does a `total` of 0 mean? | There is nothing to do. It is permitted, with no percentage. |
 | 28 | When does the page get changes of a source? | With a `source` event, with the same limit as a register. The state and the later events then always agree. |
 | 29 | What occurs with a slow page? | The server closes its stream. The page connects again and gets the full state. |
