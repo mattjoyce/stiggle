@@ -28,6 +28,13 @@ type input struct {
 
 func (in *input) read(ctx context.Context, r io.Reader, parse func(string) (update.Command, error)) {
 	defer close(in.commands)
+	defer func() {
+		// A fault must not stop the writer, so the rest of the input is read.
+		if fault := recover(); fault != nil {
+			in.readErr = fmt.Errorf("internal error: %.200v", fault)
+			_, _ = io.Copy(io.Discard, r)
+		}
+	}()
 	reader := bufio.NewReaderSize(r, lineLimit+2)
 	line := 1
 	long := false
@@ -42,11 +49,15 @@ func (in *input) read(ctx context.Context, r io.Reader, parse func(string) (upda
 		case long || len(part) > lineLimit:
 			in.long++
 		case len(bytes.TrimSpace(part)) != 0:
-			cmd, err := parse(string(part))
-			if err != nil {
+			cmd, parseErr := parse(string(part))
+			if parseErr == nil && err != nil && cmd.Verb == update.Remove {
+				// The writer was perhaps stopped in the middle of a name.
+				parseErr = errors.New("rm on the last line needs a line end. Nothing was removed")
+			}
+			if parseErr != nil {
 				in.bad++
 				if in.bad == 1 {
-					in.firstBad = fmt.Sprintf("pipe line %d: %v", line, err)
+					in.firstBad = fmt.Sprintf("pipe line %d: %v", line, parseErr)
 				}
 				break
 			}

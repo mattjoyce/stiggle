@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -25,6 +26,8 @@ type session struct {
 	warnings []string
 }
 
+var errRefused = errors.New("refused")
+
 func start(t *testing.T, parse func(string) (update.Command, error), send func(context.Context, update.Command) error) *session {
 	t.Helper()
 	reader, writer := io.Pipe()
@@ -40,7 +43,8 @@ func start(t *testing.T, parse func(string) (update.Command, error), send func(c
 				}
 				return nil
 			},
-			Warn: func(message string) { s.warnings = append(s.warnings, message) },
+			NotSent: func(err error) bool { return errors.Is(err, errRefused) },
+			Warn:    func(message string) { s.warnings = append(s.warnings, message) },
 		})
 	}()
 	return s
@@ -296,7 +300,7 @@ func TestRecoversWithAllThatWaited(t *testing.T) {
 		s.write(t, "3\n")
 		s.finish(t, true)
 		wantCommands(t, s.commands(), []update.Command{inc, offline, counter("worker", 2, false), later, end, online, inc})
-		wantWarnings(t, s.warnings, "lost 1 updates")
+		wantWarnings(t, s.warnings, "lost 1 commands", "unavailable")
 	})
 }
 
@@ -332,7 +336,7 @@ func TestHangingSendsDoNotBlockWriter(t *testing.T) {
 			t.Errorf("EOF during a hang took %v, want 1s", elapsed)
 		}
 		wantCommands(t, s.commands(), []update.Command{log, inc})
-		wantWarnings(t, s.warnings, "lost 2 updates", "the last 1025 updates", "discarded 41 log lines")
+		wantWarnings(t, s.warnings, "lost 2 commands", "the last 1025 commands", "discarded 41 log lines", "first problem")
 	})
 }
 
@@ -456,32 +460,219 @@ func TestEndWithoutServer(t *testing.T) {
 	})
 }
 
-// Too many events: the newest is kept, and no value is lost with an old event.
-func TestManyEvents(t *testing.T) {
+// Many statuses of one register wait as one, so nothing is discarded.
+func TestOldStatusIsReplaced(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		inc := counter("worker", 1, false)
 		status := update.Command{Verb: update.Status, Tab: inc.Tab, Source: inc.Source, Name: "state", State: "running"}
+		failed := status
+		failed.Name, failed.State = "build", "error"
 		last := status
 		last.State = "ok"
 		release := make(chan struct{})
-		s := start(t, commandsByLine(inc, status, last), func(context.Context, update.Command) error {
+		s := start(t, commandsByLine(inc, status, last, failed), func(context.Context, update.Command) error {
 			<-release
 			return nil
 		})
-		const n = maxWaiting + 500
-		s.write(t, strings.Repeat("0\n1\n", n)+"2\n")
+		s.write(t, "3\n"+strings.Repeat("0\n1\n", 5000)+"2\n")
+		synctest.Wait()
+		close(release)
+		s.finish(t, false)
+		wantCommands(t, s.commands(), []update.Command{failed, counter("worker", 5000, false), last})
+	})
+}
+
+// Different events have a limit. The newest is kept.
+func TestManyEvents(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		s := start(t, func(line string) (update.Command, error) {
+			return update.Command{Verb: update.Status, Tab: "batch", Source: "worker", Name: line, State: "ok"}, nil
+		}, func(context.Context, update.Command) error {
+			<-release
+			return nil
+		})
+		for i := range maxWaiting + 500 {
+			s.write(t, strconv.Itoa(i)+"\n")
+		}
 		synctest.Wait()
 		close(release)
 		s.finish(t, true)
-		total := 0.0
-		for _, cmd := range s.commands() {
-			total += cmd.Value
-		}
-		if got := s.received[len(s.received)-1]; total != n || got != last {
-			t.Errorf("total = %v, want %v; last = %+v", total, n, got)
+		got := s.commands()
+		if last := got[len(got)-1].Name; last != strconv.Itoa(maxWaiting+499) || len(got) != maxWaiting {
+			t.Errorf("sent %d, last %s", len(got), last)
 		}
 		wantWarnings(t, s.warnings, "too many waited")
+	})
+}
+
+// An outage loses nothing that waits: each value and each inc arrives when the
+// server is back.
+func TestOutage(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		files := map[string]float64{}
+		total := 0.0
+		s := start(t, func(line string) (update.Command, error) {
+			if line == "inc" {
+				return counter("worker", 1, false), nil
+			}
+			return update.Command{Verb: update.Progress, Tab: "batch", Source: "worker", Name: line[:1], Value: float64(len(line))}, nil
+		}, func(_ context.Context, cmd update.Command) error {
+			if down := time.Since(began); down > 2*time.Second && down < 30*time.Second {
+				return errRefused
+			}
+			if cmd.Verb == update.Counter {
+				total += cmd.Value
+			} else {
+				files[cmd.Name] = cmd.Value
+			}
+			return nil
+		})
+		for step := 1; step <= 10; step++ {
+			for _, file := range []string{"a", "b", "c", "d"} {
+				s.write(t, strings.Repeat(file, step)+"\n")
+			}
+			s.write(t, "inc\n")
+			time.Sleep(time.Second)
+		}
+		time.Sleep(time.Hour)
+		s.finish(t, false)
+		if total != 10 || files["a"] != 10 || files["b"] != 10 || files["c"] != 10 || files["d"] != 10 {
+			t.Errorf("total = %v, files = %v, want 10 for each", total, files)
+		}
+	})
+}
+
+// A value that the server perhaps has can be sent again, but not an inc.
+func TestNoAnswer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		set, inc := counter("worker", 5, true), counter("worker", 1, false)
+		inc.Name = "other"
+		var silent atomic.Bool
+		silent.Store(true)
+		s := start(t, commandsByLine(set, inc), func(ctx context.Context, _ update.Command) error {
+			if !silent.Load() {
+				return nil
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		s.write(t, "0\n")
+		time.Sleep(1500 * time.Millisecond)
+		silent.Store(false)
+		time.Sleep(time.Minute)
+		silent.Store(true)
+		s.write(t, "1\n")
+		time.Sleep(1500 * time.Millisecond)
+		silent.Store(false)
+		s.finish(t, true)
+		wantCommands(t, s.commands(), []update.Command{set, set, inc})
+	})
+}
+
+// With a slow server, neither a busy register nor a log line waits for ever.
+func TestFairTurns(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		last := map[string]time.Time{}
+		s := start(t, func(line string) (update.Command, error) {
+			if line == "log" {
+				return logCommand(line)
+			}
+			return update.Command{Verb: update.Text, Tab: "batch", Source: "worker", Name: line, Text: line}, nil
+		}, func(_ context.Context, cmd update.Command) error {
+			time.Sleep(200 * time.Millisecond)
+			if gap := time.Since(last[cmd.Name]); !last[cmd.Name].IsZero() && gap > 6*time.Second {
+				t.Errorf("%q waited %v", cmd.Name, gap)
+			}
+			last[cmd.Name] = time.Now()
+			return nil
+		})
+		for i := range 6000 {
+			s.write(t, "busy\nr"+strconv.Itoa(i%10)+"\n")
+			if i%100 == 0 {
+				s.write(t, "log\n")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		s.finish(t, false)
+		if len(last) != 12 {
+			t.Errorf("%d of 12 were sent", len(last))
+		}
+	})
+}
+
+// The time after the end: one problem does not lose the rest, and a slow server
+// loses log lines before it loses the last state.
+func TestAfterTheEnd(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		problem int
+	}{{"one refusal", 40}, {"slow", -1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ok := update.Command{Verb: update.Status, Tab: "batch", Name: "state", State: "ok"}
+				n := 0
+				s := start(t, func(line string) (update.Command, error) {
+					if line == "ok" {
+						return ok, nil
+					}
+					return logCommand(line)
+				}, func(context.Context, update.Command) error {
+					time.Sleep(100 * time.Millisecond)
+					if n++; n == tc.problem {
+						return errRefused
+					}
+					return nil
+				})
+				s.write(t, strings.Repeat("log\n", 1000)+"ok\n")
+				at := time.Now()
+				s.finish(t, true)
+				got := s.commands()
+				if took := time.Since(at); took > 7*time.Second || got[len(got)-1] != ok {
+					t.Errorf("took %v, last = %+v", took, got[len(got)-1])
+				}
+			})
+		})
+	}
+}
+
+func TestFaults(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := start(t, func(string) (update.Command, error) { panic("in parse") }, nil)
+		s.write(t, "one\n")
+		s.write(t, strings.Repeat("two\n", 50_000))
+		s.finish(t, true)
+		wantWarnings(t, s.warnings, "in parse")
+	})
+	synctest.Test(t, func(t *testing.T) {
+		s := start(t, logCommand, func(context.Context, update.Command) error { panic("in send") })
+		s.write(t, "one\n")
+		s.write(t, strings.Repeat("two\n", 50_000))
+		s.finish(t, true)
+		if last := s.warnings[len(s.warnings)-1]; !strings.Contains(last, "in send") {
+			t.Errorf("warnings = %q", s.warnings)
+		}
+	})
+}
+
+func TestRemoveWithoutLineEnd(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		remove := update.Command{Verb: update.Remove, Tab: "batch", Name: "files"}
+		s := start(t, commandsByLine(remove), nil)
+		s.write(t, "0\n0")
+		s.finish(t, true)
+		wantCommands(t, s.commands(), []update.Command{remove})
+		wantWarnings(t, s.warnings, "line 2: rm on the last line")
 	})
 }
 

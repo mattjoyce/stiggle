@@ -9,47 +9,64 @@ import (
 	"github.com/mattjoyce/stiggle/internal/update"
 )
 
-// maxWaiting limits the memory for the log lines, for the events and for the
-// registers of one step.
+// maxWaiting limits the memory for each of the log lines, the events and the
+// values.
 const maxWaiting = 1024
 
 // plan is all that waits, in steps. Each step but the last ends with an event
-// such as status or end, and all in a step is sent before its event. Values are
-// combined when they arrive, not when they are sent. Thus a quick writer or a
-// slow server cannot make the plan large, and no value is lost.
+// such as status or end, and all in a step is sent before its event. Commands
+// are combined when they arrive, not when they are sent. Thus a quick writer or
+// a slow server cannot make the plan large, and the result stays correct.
 type plan struct {
-	steps []step
-	due   map[register]time.Time // when a register can be sent again
+	steps   []step
+	due     map[register]time.Time // when a register can be sent again
+	logTurn bool                   // a log line goes before the next value
 
 	logs       int
+	values     int
 	lostLogs   int
 	lostEvents int
 	lostValues int
 }
 
 type step struct {
-	values []value
+	values []waiting
 	logs   []update.Command
-	event  *update.Command // nil in the last step
+	event  *waiting // nil in the last step
 }
 
-type value struct {
+// waiting is a command with its corrected register, or with its source if it is
+// an end message.
+type waiting struct {
 	register register
 	command  update.Command
 }
 
 type register struct{ tab, name string }
 
-func registerOf(cmd update.Command) register {
+func newWaiting(cmd update.Command) waiting {
 	tab, _, err := name.Tab(cmd.Tab)
 	if err != nil {
 		tab = cmd.Tab
 	}
-	reg, _, err := name.Register(cmd.Name)
-	if err != nil {
-		reg = cmd.Name
+	correct, raw := name.Register, cmd.Name
+	if cmd.Verb == update.End {
+		correct, raw = name.Source, cmd.Source
 	}
-	return register{tab, reg}
+	own, _, err := correct(raw)
+	if err != nil {
+		own = raw
+	}
+	return waiting{register{tab, own}, cmd}
+}
+
+func isValue(cmd update.Command) bool {
+	return cmd.Verb == update.Progress || cmd.Verb == update.Counter || cmd.Verb == update.Text
+}
+
+// adds is true for a command that gives a different result if it is sent twice.
+func adds(cmd update.Command) bool {
+	return cmd.Verb == update.Log || cmd.Verb == update.Counter && !cmd.Set
 }
 
 func (p *plan) add(cmd update.Command) {
@@ -57,24 +74,74 @@ func (p *plan) add(cmd update.Command) {
 		p.steps = []step{{}}
 	}
 	last := &p.steps[len(p.steps)-1]
-	switch cmd.Verb {
-	case update.Progress, update.Counter, update.Text:
-		if !last.combine(value{registerOf(cmd), cmd}) {
-			p.lostValues++
-		}
-	case update.Log:
+	switch {
+	case isValue(cmd):
+		p.combine(last, newWaiting(cmd))
+	case cmd.Verb == update.Log:
 		if p.logs == maxWaiting {
 			p.dropLog()
 		}
 		last.logs = append(last.logs, cmd)
 		p.logs++
 	default:
-		last.event = &cmd
+		event := newWaiting(cmd)
+		p.dropReplaced(event)
+		// The steps can have moved.
+		p.steps[len(p.steps)-1].event = &event
 		p.steps = append(p.steps, step{})
 		if len(p.steps) > maxWaiting {
-			p.dropEvent()
+			p.dropEvent(0)
+			p.lostEvents++
 		}
 	}
+}
+
+// putBack returns a command that was not delivered. It is older than all that
+// waits.
+func (p *plan) putBack(cmd update.Command) {
+	switch {
+	case isValue(cmd):
+		w := newWaiting(cmd)
+		delete(p.due, w.register)
+		first := &p.steps[0]
+		newer := first.values
+		p.values -= len(newer)
+		first.values = nil
+		p.combine(first, w)
+		for _, v := range newer {
+			p.combine(first, v)
+		}
+	case cmd.Verb == update.Log:
+		first := &p.steps[0]
+		first.logs = slices.Insert(first.logs, 0, cmd)
+		p.logs++
+	default:
+		w := newWaiting(cmd)
+		p.steps = slices.Insert(p.steps, 0, step{event: &w})
+	}
+}
+
+// dropReplaced removes the waiting event that the new one makes unnecessary, for
+// example an old status of the same register.
+func (p *plan) dropReplaced(event waiting) {
+	for i := len(p.steps) - 1; i > 0; i-- {
+		if old := p.steps[i-1].event; old.register == event.register && old.command.Verb == event.command.Verb {
+			p.dropEvent(i - 1)
+			return
+		}
+	}
+}
+
+// dropEvent removes the event of step i and joins the step to the next one.
+func (p *plan) dropEvent(i int) {
+	first, second := &p.steps[i], p.steps[i+1]
+	first.event = second.event
+	first.logs = append(first.logs, second.logs...)
+	p.values -= len(second.values)
+	for _, v := range second.values {
+		p.combine(first, v)
+	}
+	p.steps = slices.Delete(p.steps, i+1, i+2)
 }
 
 // dropLog removes the oldest line. The newest tells how the work ended.
@@ -89,29 +156,19 @@ func (p *plan) dropLog() {
 	}
 }
 
-// dropEvent removes the oldest event and joins its step to the next one.
-func (p *plan) dropEvent() {
-	first, second := p.steps[0], &p.steps[1]
-	newer := second.values
-	second.values = first.values
-	for _, v := range newer {
-		if !second.combine(v) {
-			p.lostValues++
-		}
+func (p *plan) dropAllLogs() {
+	for i := range p.steps {
+		p.steps[i].logs = nil
 	}
-	second.logs = append(first.logs, second.logs...)
-	p.steps = p.steps[1:]
-	p.lostEvents++
+	p.lostLogs += p.logs
+	p.logs = 0
 }
 
 // combine puts a value in the step, together with an older value of the same
-// register. It gives false if there is no room.
-func (s *step) combine(v value) bool {
-	adds := v.command.Verb == update.Counter && !v.command.Set
-	if !adds {
-		// The new value replaces all that waits for this register.
-		s.values = slices.DeleteFunc(s.values, func(old value) bool { return old.register == v.register })
-	} else {
+// register. The register keeps its place, so that a busy one also gets a turn.
+func (p *plan) combine(s *step, v waiting) {
+	place := -1
+	if adds(v.command) {
 		// The sequence of additions has no effect on the result.
 		for i, old := range s.values {
 			if old.register != v.register {
@@ -119,15 +176,27 @@ func (s *step) combine(v value) bool {
 			}
 			if sum, ok := increase(old.command, v.command); ok {
 				s.values[i].command = sum
-				return true
+				return
 			}
 		}
+	} else {
+		place = slices.IndexFunc(s.values, func(old waiting) bool { return old.register == v.register })
 	}
-	if len(s.values) == maxWaiting {
-		return false
+	if place >= 0 {
+		// The new value replaces all that waits for this register.
+		s.values[place] = v
+		before := len(s.values)
+		rest := slices.DeleteFunc(s.values[place+1:], func(old waiting) bool { return old.register == v.register })
+		s.values = s.values[:place+1+len(rest)]
+		p.values -= before - len(s.values)
+		return
+	}
+	if p.values == maxWaiting {
+		p.lostValues++
+		return
 	}
 	s.values = append(s.values, v)
-	return true
+	p.values++
 }
 
 // increase gives one command with the result of old and then inc. That is not
@@ -153,10 +222,15 @@ func (p *plan) next(now time.Time, ended bool) (cmd update.Command, wake time.Ti
 		return cmd, wake, false
 	}
 	first := &p.steps[0]
+	if len(first.logs) > 0 && p.logTurn {
+		return p.takeLog(first), wake, true
+	}
 	for i, v := range first.values {
 		due := p.due[v.register]
 		if ended || first.event != nil || !now.Before(due) {
 			first.values = slices.Delete(first.values, i, i+1)
+			p.values--
+			p.logTurn = true
 			p.wait(v.register, now)
 			return v.command, wake, true
 		}
@@ -165,16 +239,22 @@ func (p *plan) next(now time.Time, ended bool) (cmd update.Command, wake time.Ti
 		}
 	}
 	if len(first.logs) > 0 {
-		cmd, first.logs = first.logs[0], first.logs[1:]
-		p.logs--
-		return cmd, wake, true
+		return p.takeLog(first), wake, true
 	}
 	if first.event != nil {
-		cmd = *first.event
+		cmd = first.event.command
 		p.steps = p.steps[1:]
 		return cmd, wake, true
 	}
 	return cmd, wake, false
+}
+
+func (p *plan) takeLog(s *step) update.Command {
+	cmd := s.logs[0]
+	s.logs = s.logs[1:]
+	p.logs--
+	p.logTurn = false
+	return cmd
 }
 
 // wait records that a register was sent now.
@@ -193,12 +273,5 @@ func (p *plan) wait(r register, now time.Time) {
 }
 
 func (p *plan) size() int {
-	n := p.logs
-	for _, s := range p.steps {
-		n += len(s.values)
-		if s.event != nil {
-			n++
-		}
-	}
-	return n
+	return p.logs + p.values + max(len(p.steps)-1, 0)
 }

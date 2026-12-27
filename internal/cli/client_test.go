@@ -320,3 +320,49 @@ func TestPipeQuickWriter(t *testing.T) {
 		t.Error("the end message was lost")
 	}
 }
+
+func TestPipeWithoutWorkDirectory(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	release := make(chan struct{})
+	defer close(release)
+	for name, workDir := range map[string]func() (string, error){
+		"hangs": func() (string, error) { <-release; return "", nil },
+		"fault": func() (string, error) { panic("fault") },
+	} {
+		reader, writer := io.Pipe()
+		var out bytes.Buffer
+		p := w.process("", &out, &out)
+		p.stdin, p.workDir = reader, workDir
+		done := make(chan int, 1)
+		go func() { done <- runClient([]string{"pipe"}, 0, p) }()
+		start := time.Now()
+		if _, err := io.WriteString(writer, strings.Repeat("log x\n", 50_000)); err != nil || time.Since(start) > 2*time.Second {
+			t.Errorf("%s: %v, the writer waited %v", name, err, time.Since(start))
+		}
+		_ = writer.Close()
+		if code := <-done; code != 0 || out.Len() == 0 {
+			t.Errorf("%s: = %d, %q", name, code, out.String())
+		}
+	}
+}
+
+// The report of a loss is shown also after many other messages, and a command
+// that must be rejected does not replace a good one.
+func TestPipeReports(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	var in strings.Builder
+	in.WriteString("progress p 1\nprogress p 100\nprogress p 7 --source !!!\n")
+	for i := range 200 {
+		fmt.Fprintf(&in, "log x --every %d\n", i)
+		fmt.Fprintf(&in, "text t x --level %d --every x%d\n", i, i)
+		fmt.Fprintf(&in, "progress q x%d\n", i)
+	}
+	if _, out := w.run(in.String(), "pipe"); !strings.Contains(out, "more lines with a mistake") {
+		t.Errorf("output = %q", out)
+	}
+	if got := w.value("my-project", "p"); got != (state.Progress{Value: 100, Total: 100}) {
+		t.Errorf("p = %+v", got)
+	}
+}

@@ -34,7 +34,12 @@ const (
 
 // DownError means that no Stiggle server answered. All other errors are about
 // one command, and the next command can be satisfactory.
-type DownError struct{ message string }
+type DownError struct {
+	message string
+	// NotSent is true if there was no connection, so the server cannot have
+	// the command.
+	NotSent bool
+}
 
 func (e *DownError) Error() string { return e.message }
 
@@ -231,7 +236,8 @@ func (c *Client) failed(err error, connected bool) error {
 		return down("the request to %s was stopped before the reply", c.address())
 	}
 	if !connected {
-		return down("cannot reach the server at %s (%s). Start it with 'stiggle serve' or set STIGGLE_URL", c.address(), c.reason(err))
+		return &DownError{NotSent: true, message: fmt.Sprintf("cannot reach the server at %s (%s). Start it with 'stiggle serve' or set STIGGLE_URL",
+			c.address(), c.reason(err))}
 	}
 	reason := "the connection broke or the reply is not HTTP"
 	if isTimeout(err) {

@@ -297,7 +297,7 @@ stiggle end
 2. The client always ends with exit code 0, also when the server does not answer or rejects the update.
 3. The client writes warnings and errors from the server to the standard error stream. Thus an agent can read them and correct its next command. If that stream is closed, the client continues and the exit code does not change.
 4. With the option `--strict`, the client ends with exit code 1 on a failure. Use this option for tests only.
-5. The client does not send an update again after a failure.
+5. A command other than `pipe` makes one attempt only. `pipe` sends a command again only if that cannot count something two times: the server certainly did not get it, or it is not an `inc` or a log line.
 6. One update each second is sufficient for a register. Do not send more.
 7. With the option `--every <duration>`, the client sends the update only if the last update of that register was sent before that duration. The client keeps the time of the last send in a temporary file. It records the time before the send. If the file cannot be used, the client sends the update and writes a warning.
 8. The option `--every` applies only to `progress` and `counter` with `set`. For other commands, the client ignores the option and writes a warning.
@@ -307,9 +307,11 @@ stiggle end
 12. `pipe` sends a maximum of one update each second for each `progress`, `counter` and `text` register. It holds the newest value and sends it when that second ends, also when no more input arrives.
 13. `pipe` combines the held commands of one `counter` into one command with the same result. It does not lose an `inc`.
 14. `pipe` sends all held values before it sends a `status`, `timer`, `countdown`, `end` or `rm` command, and at the end of the input.
-15. `pipe` always continues to read its input. While the server does not answer, `pipe` tries again one time each second with the next command, and holds the others.
-16. `pipe` holds a maximum of 1024 log lines and 1024 commands of rule 14. Above that, it discards the oldest and writes a warning.
-17. After the end of the input, `pipe` sends all that it holds while the server answers. If the server does not answer, `pipe` ends in 1.5 seconds.
+15. `pipe` always continues to read its input, also after a fault in Stiggle. While the server does not answer, `pipe` tries again one time each second and holds all that waits.
+16. A new `status` replaces an older one of the same register that waits. The same rule applies to `rm` and `end`.
+17. `pipe` holds a maximum of 1024 log lines, 1024 values and 1024 commands of rule 14. Above that, it discards the oldest log lines or commands and writes a warning.
+18. After the end of the input, `pipe` sends all that waits, for a maximum of 5 seconds. Then it discards the log lines and sends the others for 5 more seconds. If the server does not answer, `pipe` ends in 1.5 seconds.
+19. `pipe` does not do a `rm` on a last line that has no line end. The writer was perhaps stopped in the middle of a name.
 
 ## 10. Page
 
@@ -588,10 +590,12 @@ Contents: section 11.
 | 35 | When does tolerance stop? | When a guess would show something false. An unreadable `total`, `set`, `inc` or end source is rejected. An unreadable `size` or `level` is only a warning. |
 | 36 | What does the client do with an unknown option? | It sends the word as text with a warning, or refuses the command if there is no text. `rm files --dry-run` must not remove something. |
 | 37 | What occurs with `--tab` without a value? | An error. The default tab could contain the data of a different writer. |
-| 38 | What occurs in `pipe` while the server does not answer? | It continues to read, combines the values and holds the rest up to a limit. Only the command that was on its way is lost. |
+| 38 | What occurs in `pipe` while the server does not answer? | It continues to read, combines the values and holds the rest up to a limit. When the server is back, all of it is sent. Only an `inc` or a log line without a confirmation is not sent again, because it could count two times. |
 | 39 | What does `pipe` discard first? | The oldest log lines and events. The newest tell how the work ended. |
 | 40 | Can something other than the server hold a writer? | Yes: a network drive or an error stream that nobody reads. Thus there is one limit for the full command, not only for the request. |
 | 41 | Where is the time for `--every`? | It is the modification time of an empty file. Windows does not permit the replacement of a file that a different process has open. |
 | 42 | Who corrects names? | The server, and the client before it makes the path of a request. `rm ..` must not become the removal of a tab. |
+| 43 | How long can a slow server hold a script at the end of `pipe`? | 10 seconds. The shell waits for `pipe`, so this is a delay of the writer. The last values and states have priority over the log lines. |
+| 44 | What does a combined `inc` of two writers show as its source? | The writer whose command is sent last. The value is correct, and each writer is recorded. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 42 are from 2026-12-28.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 44 are from 2026-12-28.
