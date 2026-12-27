@@ -204,9 +204,10 @@ func TestStandardErrorNotRead(t *testing.T) {
 			w := newWriter(t)
 			out := stuck{make(chan struct{})}
 			defer close(out.release)
+			// The question is if it ends. T6 has the exact time.
 			start := time.Now()
 			code := runClient([]string{command}, 0, w.process(strings.Repeat("bad line\n", 50_000), out, out))
-			if took := time.Since(start); code != 0 || took > 2*time.Second {
+			if took := time.Since(start); code != 0 || took > 10*time.Second {
 				t.Errorf("= %d in %v", code, took)
 			}
 		})
@@ -249,6 +250,7 @@ func TestPipe(t *testing.T) {
 func TestPipeManyLogLines(t *testing.T) {
 	t.Parallel()
 	w := newWriter(t)
+	start := time.Now()
 	if code, out := w.run(strings.Repeat("log line\n", 1000), "pipe", "--strict"); code != 0 {
 		t.Errorf("pipe = %d, %q", code, out)
 	}
@@ -256,8 +258,10 @@ func TestPipeManyLogLines(t *testing.T) {
 	for {
 		lines := w.tab("my-project").Log
 		if last := lines[len(lines)-1]; last.Level == "warn" {
-			if len(lines) > 60 { // Slow computers need more than one second.
-				t.Errorf("%d log lines", len(lines))
+			// A busy computer needs more than one second. Each second has 20
+			// lines and one with the number.
+			if seconds := int(time.Since(start).Seconds()) + 2; len(lines) > 21*seconds {
+				t.Errorf("%d log lines in %d seconds", len(lines), seconds)
 			}
 			return
 		}
