@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mattjoyce/stiggle/internal/cli"
+	"github.com/mattjoyce/stiggle/internal/serve"
 )
 
 const usage = `Usage:
@@ -40,7 +41,6 @@ func TestStubs(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		card string
-		code int
 	}{
 		{name: "progress", card: "R2.2"},
 		{name: "counter", card: "R2.2"},
@@ -54,12 +54,11 @@ func TestStubs(t *testing.T) {
 		{name: "use", card: "R2.1"},
 		{name: "tabs", card: "R2.2"},
 		{name: "pipe", card: "R2.4"},
-		{name: "serve", card: "R1.5", code: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			message := "stiggle: " + tc.name + " not built yet. See card " + tc.card + ".\n"
-			checkRun(t, []string{tc.name}, tc.code, "", message)
+			checkRun(t, []string{tc.name}, 0, "", message)
 			checkRun(t, []string{tc.name, "--strict"}, 1, "", message)
 		})
 	}
@@ -74,6 +73,29 @@ func TestUnknownCommand(t *testing.T) {
 	// A long argument is cut, so that the warning cannot fill an unread pipe.
 	cut := "stiggle: warning: unknown command \"" + strings.Repeat("x", 64) + "\". Run 'stiggle -h' for usage.\n"
 	checkRun(t, []string{strings.Repeat("x", 200_000)}, 0, "", cut)
+}
+
+// These must end with 1: a supervisor reads 0 as a correct stop.
+func TestServeMistakes(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"serve", "--unknown"},
+		{"serve", "extra"},
+		{"serve", "--addr", "not-an-address"},
+		{"--addr", "not-an-address", "serve"},
+		{"--addr=not-an-address", "serve"},
+		{"--config", "missing.yaml", "serve"},
+		{"--adr", "127.0.0.1:0", "serve"},
+		{"--addr", "serve"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := cli.Run(args, nil, &stdout, &stderr); code != 1 || stderr.Len() == 0 {
+			t.Errorf("Run(%q) = %d, stderr %q, want 1 and a message", args, code, stderr.String())
+		}
+	}
+	checkRun(t, []string{"serve", "-h"}, 0, serve.Usage, "")
+	// The word serve in the text of a writer is not the command.
+	checkRun(t, []string{"log", "serve"}, 0, "", "stiggle: log not built yet. See card R2.2.\n")
 }
 
 func TestStrictPlacement(t *testing.T) {

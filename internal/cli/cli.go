@@ -1,9 +1,18 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/mattjoyce/stiggle/internal/serve"
+	"github.com/mattjoyce/stiggle/internal/settings"
 )
 
 type command struct {
@@ -25,11 +34,15 @@ var commands = [...]command{
 	{"use", "R2.1", []string{"<tab>"}},
 	{"tabs", "R2.2", nil},
 	{"pipe", "R2.4", nil},
-	{"serve", "R1.5", nil},
+	{"serve", "", nil},
 }
 
 // Run handles command-line arguments and returns the exit code.
 func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	if serveArgs, ok := serveArguments(args); ok {
+		return runServe(serveArgs, stdout, stderr)
+	}
+
 	optionEnd := slices.Index(args, "--")
 	if optionEnd == -1 {
 		optionEnd = len(args)
@@ -46,7 +59,8 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 
 		writeCommandMessage(stderr, arg)
-		if strict || arg == "serve" {
+		// A supervisor must not read a mistake before serve as success.
+		if strict || (!known(arg) && slices.Contains(args[:optionEnd], "serve")) {
 			return 1
 		}
 		return 0
@@ -57,6 +71,60 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// serveArguments says if the command is serve, and gives its arguments. An
+// option can be before the command, so a value of an option is not a command.
+func serveArguments(args []string) ([]string, bool) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" || arg == "-h" {
+			return nil, false
+		}
+		if !strings.HasPrefix(arg, "-") {
+			return slices.Concat(args[:i], args[i+1:]), arg == "serve"
+		}
+		if takesValue(arg) {
+			i++
+		}
+	}
+	return nil, false
+}
+
+func takesValue(option string) bool {
+	switch strings.TrimPrefix(strings.TrimPrefix(option, "-"), "-") {
+	case "config", "addr", "db", "stale", "tab", "source", "size", "level", "every":
+		return true
+	}
+	return false
+}
+
+// runServe runs the server until the user or a supervisor stops it. The rule
+// that a client command ends with 0 is not for the server.
+func runServe(args []string, stdout, stderr io.Writer) int {
+	workDir, err := os.Getwd()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "stiggle: serve: cannot find the work directory: %v\n", err)
+		return 1
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop) // A second signal stops the program at once.
+
+	err = serve.Run(ctx, args, os.LookupEnv, workDir, stdout)
+	if errors.Is(err, settings.ErrHelp) {
+		_, _ = io.WriteString(stdout, serve.Usage)
+		return 0
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "stiggle: serve: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func known(name string) bool {
+	return slices.ContainsFunc(commands[:], func(c command) bool { return c.name == name })
 }
 
 func writeUsage(w io.Writer) {

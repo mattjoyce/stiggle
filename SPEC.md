@@ -3,7 +3,7 @@
 Status: ready for build. Language: ASD-STE100 Simplified Technical English.
 The name of the system is Stiggle. The name of the program is `stiggle`.
 This draft includes the results of the luminary panel review of 2026-12-26 (refer to `reviews/luminary-spec-2026-12-26/`).
-It also includes decisions 9 to 32 of 2026-12-27 (refer to section 15).
+It also includes decisions 9 to 33 of 2026-12-27 (refer to section 15).
 
 ## 1. Purpose
 
@@ -416,6 +416,7 @@ Hooks and scripts:
 2. The page and the widget library are static files that are contained in the program.
 3. The program is built for Windows and for Linux.
 4. The server operates on the home network only. It has no authentication.
+5. The server rejects a change that a web page of a different site sends through the browser of the user. The code is 403. Programs are not affected.
 
 Storage:
 
@@ -569,5 +570,6 @@ Contents: section 11.
 | 30 | How long can a request body be? | 64 KiB. |
 | 31 | Can a name start or end with a dot or a hyphen? | No. The server removes them. The group or the tab would have an empty name. |
 | 32 | What occurs with the removal of an item that does not exist? | It is accepted with a warning, because the result is the same. |
+| 33 | Can a web page of a different site change the data? | No. The browser of the user is in the home network, thus a different site could use it. Programs have no limit. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 32 are from 2026-12-27.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 33 are from 2026-12-27.
