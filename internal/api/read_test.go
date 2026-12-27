@@ -441,7 +441,7 @@ func TestStreamCommentsOutliveWriteTimeout(t *testing.T) {
 	t.Parallel()
 	const writeTimeout = 100 * time.Millisecond
 	// The time between comments is longer than the limit of one write.
-	s := newReadServer(t, streamTiming{beat: 60 * time.Millisecond, limit: 40 * time.Millisecond},
+	s := newReadServer(t, streamTiming{beat: 60 * time.Millisecond, limit: 40 * time.Millisecond, stop: time.Second},
 		func(server *http.Server) { server.WriteTimeout = writeTimeout })
 	_, stream := s.open(t)
 	start := time.Now()
@@ -456,39 +456,46 @@ func TestStreamCommentsOutliveWriteTimeout(t *testing.T) {
 	}
 }
 
-func TestStreamReaderThatStops(t *testing.T) {
-	t.Parallel()
-	// Small socket buffers make the server's write block soon.
-	s := newReadServer(t, streamTiming{beat: time.Hour, limit: 200 * time.Millisecond}, func(server *http.Server) {
-		server.ConnState = func(conn net.Conn, connState http.ConnState) {
-			if tcp, ok := conn.(*net.TCPConn); ok && connState == http.StateNew {
-				_ = tcp.SetWriteBuffer(4096)
-			}
-		}
-	})
+func smallWriteBuffer(conn net.Conn, connState http.ConnState) {
+	if tcp, ok := conn.(*net.TCPConn); ok && connState == http.StateNew {
+		_ = tcp.SetWriteBuffer(4096)
+	}
+}
+
+// openStalled opens a stream, waits for the reply to start, then reads no more.
+func openStalled(t *testing.T, s *readServer) {
+	t.Helper()
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(t.Context(), "tcp", s.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = conn.Close() }()
+	t.Cleanup(func() { _ = conn.Close() })
 	if err := conn.(*net.TCPConn).SetReadBuffer(4096); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := io.WriteString(conn, "GET /api/stream HTTP/1.1\r\nHost: stiggle\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
-	// Wait for the reply to start, then read no more.
 	if _, err := conn.Read(make([]byte, 1)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestStreamReaderThatStops(t *testing.T) {
+	t.Parallel()
+	// Small socket buffers make the server's write block soon.
+	s := newReadServer(t, streamTiming{beat: time.Hour, limit: 200 * time.Millisecond, stop: time.Second}, func(server *http.Server) {
+		server.ConnState = smallWriteBuffer
+	})
+	openStalled(t, s)
 
 	// Much data, but fewer events than the Hub buffers: the Hub does not drop
 	// the subscription, so only the write limit can end the handler.
 	large := state.SetText{Value: strings.Repeat("\U0001F600", state.MaxValueText)}
 	start := time.Now()
 	for i := range 900 {
-		readPut(t, s.hub, "t", fmt.Sprintf("r%d", i), large)
+		readPut(t, s.hub, fmt.Sprintf("t%d", i/state.MaxRegisters), fmt.Sprintf("r%d", i), large)
 	}
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("the updates took %v", took)
@@ -498,7 +505,7 @@ func TestStreamReaderThatStops(t *testing.T) {
 
 func TestStreamEndsWhenTheClientGoes(t *testing.T) {
 	t.Parallel()
-	s := newReadServer(t, streamTiming{beat: time.Hour, limit: time.Second}, nil)
+	s := newReadServer(t, streamTiming{beat: time.Hour, limit: time.Second, stop: time.Second}, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	s.request(ctx, t, http.MethodGet, "/api/stream")
@@ -508,7 +515,7 @@ func TestStreamEndsWhenTheClientGoes(t *testing.T) {
 
 func TestStreamEndsWhenTheHubCloses(t *testing.T) {
 	t.Parallel()
-	s := newReadServer(t, streamTiming{beat: time.Hour, limit: time.Second}, nil)
+	s := newReadServer(t, streamTiming{beat: time.Hour, limit: time.Second, stop: time.Second}, nil)
 	_, stream := s.open(t)
 	readPut(t, s.hub, "t", "r", state.SetCounter{})
 	s.hub.Close()
@@ -531,4 +538,66 @@ func TestStreamHeadEnds(t *testing.T) {
 	response := s.request(t.Context(), t, http.MethodHead, "/api/stream")
 	readHeaders(t, response, http.StatusOK, "text/event-stream")
 	s.waitForEnd(t)
+}
+
+// pipeListener gives one connection that has no buffers.
+type pipeListener struct{ conns chan net.Conn }
+
+func (l pipeListener) Accept() (net.Conn, error) {
+	conn, ok := <-l.conns
+	if !ok {
+		return nil, net.ErrClosed
+	}
+	return conn, nil
+}
+func (pipeListener) Close() error   { return nil }
+func (pipeListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// A reader that stopped reading must not hold the stop of the server for the
+// full write limit.
+func TestStoppedReaderEndsSoonWhenTheRequestEnds(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h := hub.New(time.Minute)
+	defer h.Close()
+	ended := make(chan struct{})
+	server := &http.Server{
+		ReadHeaderTimeout: time.Minute,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer close(ended)
+			streamEvents(w, r, h, streamTiming{beat: time.Hour, limit: time.Hour, stop: time.Millisecond})
+		}),
+	}
+	client, conn := net.Pipe()
+	listener := pipeListener{make(chan net.Conn, 1)}
+	listener.conns <- conn
+	go func() { _ = server.Serve(listener) }()
+	defer func() {
+		close(listener.conns)
+		_ = client.Close()
+		_ = server.Close()
+	}()
+
+	if _, err := io.WriteString(client, "GET /api/stream HTTP/1.1\r\nHost: stiggle\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	var got []byte
+	readUntil := func(end string) {
+		for one := make([]byte, 1); !strings.HasSuffix(string(got), end); got = append(got, one...) {
+			if _, err := client.Read(one); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	readUntil(":\n\n")
+	readPut(t, h, "t", "r", state.SetCounter{})
+	readUntil("event") // The write of the event is now in progress and waits.
+	cancel()
+	select {
+	case <-ended:
+	case <-time.After(readPatience):
+		t.Fatal("the stream handler did not end")
+	}
 }

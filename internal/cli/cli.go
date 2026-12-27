@@ -39,8 +39,9 @@ var commands = [...]command{
 
 // Run handles command-line arguments and returns the exit code.
 func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	if serveArgs, ok := serveArguments(args); ok {
-		return runServe(serveArgs, stdout, stderr)
+	at := commandIndex(args)
+	if at >= 0 && args[at] == "serve" {
+		return runServe(slices.Concat(args[:at], args[at+1:]), stdout, stderr)
 	}
 
 	optionEnd := slices.Index(args, "--")
@@ -60,7 +61,7 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 
 		writeCommandMessage(stderr, arg)
 		// A supervisor must not read a mistake before serve as success.
-		if strict || (!known(arg) && slices.Contains(args[:optionEnd], "serve")) {
+		if strict || ((at < 0 || !known(args[at])) && slices.Contains(args[:optionEnd], "serve")) {
 			return 1
 		}
 		return 0
@@ -73,22 +74,22 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// serveArguments says if the command is serve, and gives its arguments. An
-// option can be before the command, so a value of an option is not a command.
-func serveArguments(args []string) ([]string, bool) {
+// commandIndex finds the command, or gives -1. An option can be before the
+// command, so the value of an option is not a command.
+func commandIndex(args []string) int {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" || arg == "-h" {
-			return nil, false
+			return -1
 		}
 		if !strings.HasPrefix(arg, "-") {
-			return slices.Concat(args[:i], args[i+1:]), arg == "serve"
+			return i
 		}
 		if takesValue(arg) {
 			i++
 		}
 	}
-	return nil, false
+	return -1
 }
 
 func takesValue(option string) bool {

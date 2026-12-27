@@ -625,3 +625,46 @@ func TestCapitalLettersInLevelAndSize(t *testing.T) {
 		}
 	}
 }
+
+func TestLimitsOnNames(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	put := func(tab, register, source string) ([]Event, []string, error) {
+		return f.core.Put(at(0), tab, register, Update{Source: source, Input: SetText{Value: "x"}})
+	}
+	for i := range MaxRegisters {
+		f.ok(put("t", fmt.Sprintf("r%d", i), "s"))()
+	}
+	for i := range MaxSources - 1 {
+		f.ok(f.core.Log(at(0), "t", LogInput{Source: fmt.Sprintf("s%d", i), Text: "x"}))()
+	}
+	for i := range MaxTabs - 1 {
+		f.ok(put(fmt.Sprintf("t%d", i), "r", "s"))()
+	}
+	for want, change := range map[string]func() ([]Event, []string, error){
+		"registers": func() ([]Event, []string, error) { return put("t", "more", "s") },
+		"sources":   func() ([]Event, []string, error) { return put("t", "r1", "more") },
+		"tabs":      func() ([]Event, []string, error) { return put("more", "r", "s") },
+		"already":   func() ([]Event, []string, error) { return f.core.Log(at(0), "t", LogInput{Source: "more"}) },
+	} {
+		before := f.core.Snapshot(at(0))
+		if message := f.rejected(change()); !strings.Contains(message, want) {
+			t.Errorf("message = %q, want %q", message, want)
+		}
+		if !reflect.DeepEqual(before, f.core.Snapshot(at(0))) {
+			t.Errorf("a rejected update changed the state (%s)", want)
+		}
+	}
+	// What exists always continues, and a removal makes room.
+	f.ok(put("t", "r1", "s1"))()
+	f.ok(f.core.RemoveRegister(at(0), "t", "r1"))()
+	f.ok(put("t", "more", "s"))()
+}
+
+func TestFirstSourceEventAtTimeZero(t *testing.T) {
+	t.Parallel()
+	events, _, err := New(time.Minute).Put(time.Time{}, "t", "r", Update{Source: "s", Input: SetCounter{}})
+	if err != nil || len(events) != 2 || events[1].Kind != KindSource {
+		t.Errorf("events = %+v, err = %v, want a register and a source event", events, err)
+	}
+}

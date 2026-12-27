@@ -95,6 +95,7 @@ func TestServeMistakes(t *testing.T) {
 	}
 	checkRun(t, []string{"serve", "-h"}, 0, serve.Usage, "")
 	// The word serve in the text of a writer is not the command.
+	checkRun(t, []string{"--tab", "serve", "log"}, 0, "", "stiggle: warning: unknown command \"--tab\". Run 'stiggle -h' for usage.\n")
 	checkRun(t, []string{"log", "serve"}, 0, "", "stiggle: log not built yet. See card R2.2.\n")
 }
 

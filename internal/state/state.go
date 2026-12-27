@@ -22,6 +22,12 @@ const (
 	MaxLinesInSecond = 20  // For one source in one tab.
 	MaxSamples       = 60  // For one register.
 
+	// These stop a faulty writer that sends a new name each time from filling
+	// the memory. They are approximately three times the expected quantities.
+	MaxTabs      = 100
+	MaxRegisters = 100 // For one tab.
+	MaxSources   = 100 // For one tab.
+
 	// eventInterval permits 5 events each second.
 	eventInterval = time.Second / 5
 )
@@ -114,6 +120,9 @@ func (c *Core) Put(now time.Time, tabName, registerName string, update Update) (
 	}
 	size, warnings := correctSize(update.Size)
 	fix.warn(warnings...)
+	if err := c.room(tabName, registerName, sourceName); err != nil {
+		return nil, nil, err
+	}
 
 	// The update is accepted. Nothing after this line can fail.
 	c.runDue(now)
@@ -166,6 +175,9 @@ func (c *Core) Log(now time.Time, tabName string, input LogInput) ([]Event, []st
 	fix.warn(warnings...)
 	text, warnings := cut(input.Text, MaxLogText)
 	fix.warn(warnings...)
+	if err := c.room(tabName, "", sourceName); err != nil {
+		return nil, nil, err
+	}
 
 	c.runDue(now) // This ends the previous second before a new one starts.
 	t := c.openTab(tabName)
@@ -320,6 +332,25 @@ func (c *Core) TabNames() []string {
 	return names
 }
 
+// room rejects an update that would add more than the limits permit. An update
+// to things that exist is always accepted. An empty register name is a log line.
+func (c *Core) room(tabName, registerName, sourceName string) error {
+	t := c.tabs[tabName]
+	if t == nil {
+		if len(c.tabs) >= MaxTabs {
+			return reject("There are already %d tabs, which is the limit; send updates to a tab that exists, or remove one.", MaxTabs)
+		}
+		return nil
+	}
+	if registerName != "" && t.registers[registerName] == nil && len(t.registers) >= MaxRegisters {
+		return reject("Tab %q already has %d registers, which is the limit; use the same register name for each update, or remove one.", tabName, MaxRegisters)
+	}
+	if t.sources[sourceName] == nil && len(t.sources) >= MaxSources {
+		return reject("Tab %q already has %d sources, which is the limit; use the same source name for each update, or remove the tab.", tabName, MaxSources)
+	}
+	return nil
+}
+
 func (c *Core) openTab(tabName string) *tab {
 	t := c.tabs[tabName]
 	if t == nil {
@@ -333,8 +364,10 @@ func (c *Core) openTab(tabName string) *tab {
 func (c *Core) see(now time.Time, t *tab, sourceName string) *source {
 	s := t.sources[sourceName]
 	if s == nil {
-		s = &source{Source: Source{Name: sourceName}}
+		s = &source{Source: Source{Name: sourceName, LastSeen: stamp(now)}}
 		t.sources[sourceName] = s
+		c.sourceChanged(now, t, s)
+		return s
 	}
 	c.changeSource(now, t, s, stamp(now), false)
 	return s
@@ -345,6 +378,10 @@ func (c *Core) changeSource(now time.Time, t *tab, s *source, lastSeen time.Time
 		return
 	}
 	s.LastSeen, s.Ended = lastSeen, ended
+	c.sourceChanged(now, t, s)
+}
+
+func (c *Core) sourceChanged(now time.Time, t *tab, s *source) {
 	if c.permit(&s.sent, now) {
 		c.emitSource(t, s)
 	}

@@ -13,8 +13,10 @@ import (
 // ErrClosed is the error of each change and each Subscribe after Close.
 var ErrClosed = errors.New("the server is closing; send the update again after it starts")
 
-// subscriberBuffer is the number of events that a subscriber can be behind.
-const subscriberBuffer = 1024
+// subscriberBuffer is the number of events that a subscriber can be behind. If
+// all expected registers (30 tabs of 32) change at one time, each with its own
+// source, that is 1920 events. A page that reads must not be dropped by that.
+const subscriberBuffer = 4096
 
 // Hub is the live state. All methods can be called at the same time from many
 // goroutines, and none of them waits for a subscriber. Create it with New.

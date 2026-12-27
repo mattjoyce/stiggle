@@ -49,14 +49,18 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 
 	live := hub.New(config.Stale)
 	defer live.Close()
+	streams, endStreams := context.WithCancel(context.WithoutCancel(ctx))
+	defer endStreams()
 	server := &http.Server{
 		Handler:           protect(api.New(live)),
 		ReadHeaderTimeout: requestLimit,
 		WriteTimeout:      requestLimit,
 		IdleTimeout:       idleLimit,
+		BaseContext:       func(net.Listener) context.Context { return streams },
 	}
-	// A stream does not end by itself, so closing the hub ends the streams.
-	server.RegisterOnShutdown(live.Close)
+	// A stream does not end by itself. Only streams use the context of their
+	// request, so other requests continue and get the time to finish.
+	server.RegisterOnShutdown(endStreams)
 
 	_, _ = fmt.Fprintf(out, "stiggle: listening on http://%s. The data is in memory only and is lost when the server stops.\n", listener.Addr())
 

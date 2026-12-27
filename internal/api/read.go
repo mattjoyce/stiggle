@@ -3,6 +3,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -15,9 +16,10 @@ import (
 type streamTiming struct {
 	beat  time.Duration // The time between comment lines.
 	limit time.Duration // The maximum time for one write.
+	stop  time.Duration // The maximum time for a write after the request ends.
 }
 
-var streamDefaults = streamTiming{beat: 15 * time.Second, limit: 10 * time.Second}
+var streamDefaults = streamTiming{beat: 15 * time.Second, limit: 10 * time.Second, stop: time.Second}
 
 // registerReads adds the requests that read the state.
 func registerReads(mux *http.ServeMux, h *hub.Hub) {
@@ -88,14 +90,23 @@ func streamEvents(w http.ResponseWriter, r *http.Request, h *hub.Hub, timing str
 	header.Set("Connection", "close")
 
 	control := http.NewResponseController(w)
+	ctx := r.Context()
+	shorten := func() { _ = control.SetWriteDeadline(time.Now().Add(timing.stop)) }
 	// The server also writes after the handler returns. That has a limit too.
-	defer func() { _ = control.SetWriteDeadline(time.Now().Add(timing.limit)) }()
+	defer shorten()
+	// The request ends when the server stops. A write to a reader that stopped
+	// reading can be in progress, and it must not hold the server.
+	defer context.AfterFunc(ctx, shorten)()
 
 	// send writes and flushes within the limit. The first call also sends the
 	// headers. It is false if the stream cannot continue.
 	send := func(data []byte) bool {
 		// This also replaces the WriteTimeout of the server.
 		if control.SetWriteDeadline(time.Now().Add(timing.limit)) != nil {
+			return false
+		}
+		// If the request ends after this check, shorten replaces the deadline.
+		if ctx.Err() != nil {
 			return false
 		}
 		if _, err := w.Write(data); err != nil {
@@ -118,7 +129,7 @@ func streamEvents(w http.ResponseWriter, r *http.Request, h *hub.Hub, timing str
 	var message bytes.Buffer
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case <-beat.C:
 			if !send(comment) {

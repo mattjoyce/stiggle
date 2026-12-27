@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -110,15 +111,18 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 		defer h.Close()
 		slow, fast := subscribe(t, h), subscribe(t, h)
 		received := 0
-		for i := range subscriberBuffer + 1 {
-			put(t, h, fmt.Sprintf("r%d", i), 1)
+		for range subscriberBuffer / 2 { // Two events each time.
+			put(t, h, "r", 1)
+			if _, err := h.RemoveRegister("t", "r"); err != nil {
+				t.Fatal(err)
+			}
 			events, open := buffered(fast)
 			if !open {
 				t.Fatal("the fast subscriber was dropped")
 			}
 			received += len(events)
 		}
-		if received != subscriberBuffer+2 { // One source event.
+		if received != subscriberBuffer+1 { // One source event.
 			t.Errorf("the fast subscriber got %d events", received)
 		}
 		if events, open := buffered(slow); open || len(events) != subscriberBuffer {
@@ -216,6 +220,7 @@ func TestConcurrentUse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := New(time.Minute)
 		var group sync.WaitGroup
+		var received atomic.Int64
 		for w := range 8 {
 			group.Go(func() {
 				for i := range 500 {
@@ -241,6 +246,7 @@ func TestConcurrentUse(t *testing.T) {
 						t.Errorf("event %d after %d", event.Seq, last)
 					}
 					last = event.Seq
+					received.Add(1)
 					if event.Seq%20 == 0 {
 						_ = h.Snapshot()
 					}
@@ -250,5 +256,8 @@ func TestConcurrentUse(t *testing.T) {
 		time.Sleep(4 * time.Second) // Some timers fire at this moment.
 		h.Close()
 		group.Wait()
+		if received.Load() == 0 {
+			t.Error("no subscriber received an event")
+		}
 	})
 }

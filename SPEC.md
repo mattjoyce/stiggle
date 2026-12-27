@@ -3,7 +3,7 @@
 Status: ready for build. Language: ASD-STE100 Simplified Technical English.
 The name of the system is Stiggle. The name of the program is `stiggle`.
 This draft includes the results of the luminary panel review of 2026-12-26 (refer to `reviews/luminary-spec-2026-12-26/`).
-It also includes decisions 9 to 33 of 2026-12-27 (refer to section 15).
+It also includes decisions 9 to 34 of 2026-12-27 (refer to section 15).
 
 ## 1. Purpose
 
@@ -452,6 +452,8 @@ Quality:
 
 Expected quantities: 10 to 30 tabs, a maximum of 32 registers in a tab, 500 log lines in a tab, 1 to 3 pages open.
 
+Limits: 100 tabs, 100 registers in a tab, 100 sources in a tab. The server rejects an update that needs a new item above a limit. It always accepts updates to items that exist.
+
 ## 13. The ladder and acceptance tests
 
 The build is a ladder. Each rung ends at a stable stop: the program works, the go-quality gate passes, and the work can stop there.
@@ -571,5 +573,6 @@ Contents: section 11.
 | 31 | Can a name start or end with a dot or a hyphen? | No. The server removes them. The group or the tab would have an empty name. |
 | 32 | What occurs with the removal of an item that does not exist? | It is accepted with a warning, because the result is the same. |
 | 33 | Can a web page of a different site change the data? | No. The browser of the user is in the home network, thus a different site could use it. Programs have no limit. |
+| 34 | How many tabs, registers and sources can there be? | 100 tabs, and 100 registers and 100 sources in each tab. A faulty writer that sends a new name each time must not fill the memory. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 33 are from 2026-12-27.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 34 are from 2026-12-27.
