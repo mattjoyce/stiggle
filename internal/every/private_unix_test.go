@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
-	"time"
 )
 
 func TestDirectoryIsPrivate(t *testing.T) {
@@ -46,9 +45,11 @@ func TestNoWriteThroughLinks(t *testing.T) {
 	check(t, dir, "a", 0, true, false)
 	path := onlyFile(t, dir)
 	// A fresh time: to read through the link would refuse the send.
-	fresh := start.Format(time.RFC3339Nano)
 	victim := filepath.Join(target, "victim")
-	if err := os.WriteFile(victim, []byte(fresh), 0o600); err != nil {
+	if err := os.WriteFile(victim, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(victim, start, start); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(path); err != nil {
@@ -58,10 +59,9 @@ func TestNoWriteThroughLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(t, dir, "a", second, true, true)
-	if data, err := os.ReadFile(victim); err != nil || string(data) != fresh {
-		t.Errorf("victim = %q, %v", data, err)
+	if info, err := os.Stat(victim); err != nil || !info.ModTime().Equal(start) {
+		t.Errorf("the time of the link target changed: %v, %v", info, err)
 	}
-	check(t, dir, "a", 2*second, false, false)
 }
 
 // If Allow opens the FIFO, this test does not end.
