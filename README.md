@@ -4,7 +4,7 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status: being built.** There is nothing to install yet. [SPEC.md](SPEC.md) is the specification, and the build is on rung R1 of the ladder below. The commands below show the planned interface.
+> **Status: being built.** There is no release yet. [SPEC.md](SPEC.md) is the specification. Rung R1 of the ladder below is complete: `stiggle serve` operates, and `curl` can write and read. The data is in memory only. The page and the client commands below are the planned interface.
 
 ## How it will work
 
