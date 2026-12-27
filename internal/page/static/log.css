@@ -1,0 +1,15 @@
+/* What is inside #log (card R3.5). */
+#log {
+  padding: 4px 8px;
+  font: 12px/1.5 var(--wa-font-family-code);
+}
+.line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.line.warn {
+  color: var(--st-warn);
+}
+.line.error {
+  color: var(--st-error);
+}

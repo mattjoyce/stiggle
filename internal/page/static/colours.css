@@ -1,0 +1,79 @@
+/* The only place with colours (SPEC.md section 10.8). Other files use the
+   --st-* properties, never a colour or a --wa-color-* token. */
+:root {
+  color-scheme: light;
+  --st-background: #f4e8c7;
+  --st-text: #2b1d10;
+  --st-accent: #6b3d16;
+  --st-running: #34496e;
+  --st-ok: #5f6524;
+  --st-warn: #8a5b00;
+  --st-error: #a5380f;
+  --st-blocked: #8a3a52;
+  --st-idle: #3d5f5e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --st-background: #0a1017;
+    --st-text: #ffd9a0;
+    --st-accent: #f0a020;
+    --st-running: #6b9fff;
+    --st-ok: #a8c46b;
+    --st-warn: #ffd700;
+    --st-error: #ff7832;
+    --st-blocked: #ff7fa8;
+    --st-idle: #7a9ea8;
+  }
+}
+
+:root {
+  /* Text of less importance. The contrast is above 4.5 in both themes. */
+  --st-quiet: color-mix(in srgb, var(--st-text) 78%, var(--st-background));
+  /* Lines between areas, and the empty part of a bar. Not for text. */
+  --st-line: color-mix(in srgb, var(--st-text) 22%, var(--st-background));
+  /* The area of an item that is selected or under the pointer. */
+  --st-fill: color-mix(in srgb, var(--st-text) 9%, var(--st-background));
+
+  /* The library does not follow prefers-color-scheme, so its tokens get our
+     colours. Its theme is in a layer, thus these rules win. */
+  --wa-color-surface-default: var(--st-background);
+  --wa-color-surface-raised: var(--st-background);
+  --wa-color-surface-lowered: var(--st-fill);
+  --wa-color-surface-border: var(--st-line);
+  --wa-color-overlay-modal: color-mix(in srgb, var(--st-background) 65%, transparent);
+  --wa-color-text-normal: var(--st-text);
+  --wa-color-text-quiet: var(--st-quiet);
+  --wa-color-text-link: var(--st-accent);
+  --wa-color-focus: var(--st-accent);
+
+  --wa-color-brand-fill-quiet: var(--st-fill);
+  --wa-color-brand-fill-normal: var(--st-fill);
+  --wa-color-brand-fill-loud: var(--st-accent);
+  --wa-color-brand-border-quiet: var(--st-line);
+  --wa-color-brand-border-normal: var(--st-line);
+  --wa-color-brand-border-loud: var(--st-accent);
+  --wa-color-brand-on-quiet: var(--st-accent);
+  --wa-color-brand-on-normal: var(--st-accent);
+  --wa-color-brand-on-loud: var(--st-background);
+
+  --wa-color-neutral-fill-quiet: var(--st-fill);
+  --wa-color-neutral-fill-normal: var(--st-line);
+  --wa-color-neutral-fill-loud: var(--st-text);
+  --wa-color-neutral-border-quiet: var(--st-line);
+  --wa-color-neutral-border-normal: var(--st-line);
+  --wa-color-neutral-border-loud: var(--st-quiet);
+  --wa-color-neutral-on-quiet: var(--st-quiet);
+  --wa-color-neutral-on-normal: var(--st-text);
+  --wa-color-neutral-on-loud: var(--st-background);
+
+  --wa-color-danger-fill-quiet: var(--st-fill);
+  --wa-color-danger-fill-normal: var(--st-fill);
+  --wa-color-danger-fill-loud: var(--st-error);
+  --wa-color-danger-border-quiet: var(--st-line);
+  --wa-color-danger-border-normal: var(--st-line);
+  --wa-color-danger-border-loud: var(--st-error);
+  --wa-color-danger-on-quiet: var(--st-error);
+  --wa-color-danger-on-normal: var(--st-error);
+  --wa-color-danger-on-loud: var(--st-background);
+}

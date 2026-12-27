@@ -1,0 +1,25 @@
+/* What is inside #registers (card R3.4). */
+#registers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  align-content: start;
+}
+.cell {
+  min-width: 0;
+  padding: 6px 8px;
+  border: solid var(--st-line);
+  border-width: 0 1px 1px 0;
+  overflow-wrap: anywhere;
+}
+.cell .name {
+  color: var(--st-accent);
+  font-weight: 600;
+}
+.cell .source {
+  float: right;
+  color: var(--st-quiet);
+  font-size: 11px;
+}
+.cell .value {
+  font-variant-numeric: tabular-nums;
+}

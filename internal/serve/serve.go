@@ -9,10 +9,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/mattjoyce/stiggle/internal/api"
 	"github.com/mattjoyce/stiggle/internal/hub"
+	"github.com/mattjoyce/stiggle/internal/page"
 	"github.com/mattjoyce/stiggle/internal/settings"
 )
 
@@ -42,6 +44,10 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	if err != nil {
 		return err
 	}
+	pages, err := page.Handler()
+	if err != nil {
+		return err
+	}
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", config.Addr)
 	if err != nil {
 		return fmt.Errorf("cannot listen on %s (correct --addr, or stop the program that uses it): %w", config.Addr, err)
@@ -51,7 +57,7 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	defer live.Close()
 	streams, endStreams := context.WithCancel(context.WithoutCancel(ctx))
 	defer endStreams()
-	server := newServer(api.New(live), requestLimit)
+	server := newServer(route(api.New(live), pages), requestLimit)
 	server.BaseContext = func(net.Listener) context.Context { return streams }
 	// A stream does not end by itself. Only streams use the context of their
 	// request, so other requests continue and get the time to finish.
@@ -103,6 +109,19 @@ func speaker(out io.Writer) (say func(string), finish func()) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+// route gives reads outside /api/ to the page. The API gets all else, also a
+// change with an incorrect path: its reply tells a writer how to correct it.
+func route(toAPI, toPage http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		read := r.Method == http.MethodGet || r.Method == http.MethodHead
+		if read && r.URL.Path != "/api" && !strings.HasPrefix(r.URL.Path, "/api/") {
+			toPage.ServeHTTP(w, r)
+			return
+		}
+		toAPI.ServeHTTP(w, r)
+	})
 }
 
 // newServer limits the time of each part of a request.

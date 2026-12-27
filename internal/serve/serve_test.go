@@ -101,6 +101,41 @@ func TestServeAnswers(t *testing.T) {
 	}
 }
 
+// The page and the API share one address. A writer with an incorrect path still
+// gets a reply that it can understand.
+func TestPageAndAPI(t *testing.T) {
+	t.Parallel()
+	address, stop := start(t)
+	defer func() { _ = stop() }()
+	for _, tc := range []struct {
+		method, path string
+		code         int
+		contentType  string
+	}{
+		{"GET", "/", 200, "text/html; charset=utf-8"},
+		{"HEAD", "/", 200, "text/html; charset=utf-8"},
+		{"GET", "/nothing", 404, "text/plain; charset=utf-8"},
+		{"GET", "/api/tabs", 200, "application/json"},
+		{"GET", "/api", 404, "application/json"},
+		{"GET", "/api/nothing", 404, "application/json"},
+		{"PUT", "/tabs/a/reg/b", 404, "application/json"},
+		{"POST", "/", 404, "application/json"},
+	} {
+		request, err := http.NewRequestWithContext(t.Context(), tc.method, address+tc.path, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if got := response.Header.Get("Content-Type"); response.StatusCode != tc.code || got != tc.contentType {
+			t.Errorf("%s %s = %d %q, want %d %q", tc.method, tc.path, response.StatusCode, got, tc.code, tc.contentType)
+		}
+	}
+}
+
 func TestOpenStreamDoesNotHoldTheStop(t *testing.T) {
 	t.Parallel()
 	address, stop := start(t)

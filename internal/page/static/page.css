@@ -1,0 +1,63 @@
+/* The frame of the page. Each part has its own file for what is inside it. */
+html, body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--st-background);
+  color: var(--st-text);
+  font: 13px/1.35 var(--wa-font-family-body);
+}
+[hidden], :not(:defined) {
+  display: none !important;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--st-line);
+}
+#strip {
+  flex: 1;
+  min-width: 0;
+}
+#tools {
+  display: flex;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+#connection, #empty {
+  margin: 0;
+  padding: 6px 10px;
+}
+#connection {
+  background: var(--st-error);
+  color: var(--st-background);
+  font-weight: 600;
+}
+
+#split {
+  flex: 1;
+  min-height: 0;
+  --divider-width: 5px;
+  --min: 10%;
+  --max: 90%;
+}
+#split::part(divider) {
+  background: var(--st-line);
+}
+#registers, #log {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+}
+
+/* Without a connection the values are old, and they must not look live. */
+.old #strip, .old #registers, .old #log {
+  filter: grayscale(1);
+  opacity: 0.55;
+}

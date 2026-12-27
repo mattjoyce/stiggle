@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stiggle</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="lib/webawesome/styles/themes/default.css">
+<link rel="stylesheet" href="colours.css">
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="tabs.css">
+<link rel="stylesheet" href="widgets.css">
+<link rel="stylesheet" href="log.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<header>
+  <nav id="strip" aria-label="Tabs"></nav>
+  <div id="tools"></div>
+</header>
+<p id="connection" role="status">Connecting to the server.</p>
+<p id="empty" hidden>There are no tabs. A tab appears with its first update, for example: <code>stiggle progress files 40/200</code></p>
+<wa-split-panel id="split" orientation="vertical" position="65">
+  <section id="registers" slot="start" aria-label="Registers"></section>
+  <section id="log" slot="end" aria-label="Log" tabindex="0"></section>
+</wa-split-panel>
+</body>
+</html>

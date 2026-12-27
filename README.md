@@ -4,7 +4,7 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status: being built.** There is no release yet. [SPEC.md](SPEC.md) is the specification. Rungs R1 and R2 of the ladder below are complete: `stiggle serve` operates, and scripts can report with the commands below. The data is in memory only, and there is no page yet: read the state with `curl localhost:8470/api/state`.
+> **Status: being built.** There is no release yet. [SPEC.md](SPEC.md) is the specification. Rungs R1 and R2 of the ladder below are complete: `stiggle serve` operates, and scripts can report with the commands below. The data is in memory only. The page at `http://localhost:8470/` is the first part of R3: it shows live tabs, values and log lines as plain text.
 
 ## How it will work
 
@@ -62,4 +62,4 @@ The acceptance tests are in [section 13 of the specification](SPEC.md#13-the-lad
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The page contains parts of Web Awesome and Font Awesome Free: see [third-party-notices.txt](internal/page/static/third-party-notices.txt).
