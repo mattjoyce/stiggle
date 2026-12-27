@@ -15,7 +15,7 @@ Cards are in the maintainer's shared kanban repo, under `mattjoyce-stiggle/cards
 3. Every finding is resolved: fixed, or recorded on the close card as a decision with its reason.
 4. The acceptance tests of the rung have run, and their results are on the close card.
 5. Decisions made or touched in the rung are in SPEC.md section 15.
-6. The commit is tagged `r<rung>`. Stop and show Matt. The next rung starts on their word.
+6. The commit is tagged `r<rung>`. Report the close to Matt, then start the next rung. Matt gave this approval on 2026-12-28. Before that, each rung waited for their word.
 
 A card's narrative records corrections as corrections. Do not rewrite history.
 
