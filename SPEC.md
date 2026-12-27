@@ -3,7 +3,7 @@
 Status: ready for build. Language: ASD-STE100 Simplified Technical English.
 The name of the system is Stiggle. The name of the program is `stiggle`.
 This draft includes the results of the luminary panel review of 2026-12-26 (refer to `reviews/luminary-spec-2026-12-26/`).
-It also includes decisions 9 to 24 of 2026-12-27 (refer to section 15).
+It also includes decisions 9 to 32 of 2026-12-27 (refer to section 15).
 
 ## 1. Purpose
 
@@ -65,8 +65,9 @@ The user only reads the page. The user does not send commands to agents through 
 2. The server changes spaces and underscores to hyphens.
 3. The server removes other characters that are not permitted.
 4. The server cuts a name that has more than 64 characters.
-5. The server puts a warning in the reply when it changes a name.
-6. If the name is empty after the correction, the server rejects the update.
+5. The server removes dots and hyphens at the start and at the end of a name, after it cuts the name.
+6. The server puts a warning in the reply when it changes a name.
+7. If the name is empty after the correction, the server rejects the update.
 
 ## 5. Registers
 
@@ -94,12 +95,20 @@ The user only reads the page. The user does not send commands to agents through 
 1. The state `blocked` means that the writer waits for the user.
 2. An update with `inc` can be lost or sent two times. This is permitted. The client does not send an update again.
 3. The page calculates the display of timers and countdowns. A writer does not send an update for each second.
+4. The server changes an unknown `state` to lowercase letters. If it is then not a permitted state, the server rejects the update and the error gives the permitted states. The register does not change.
+5. An unknown `size` is ignored and an unknown `level` becomes `info`. The server puts a warning in the reply.
+6. A `total` of 0 is permitted. The value is then 0 and the page shows no percentage. A `total` below 0 becomes 0 and the server puts a warning in the reply.
+7. If a `counter` update has `set` and `inc`, the server uses `set` and puts a warning in the reply.
+8. If a number is sent as text, for example `"40"`, the server uses the number and puts a warning in the reply. The server rejects a result that is too large for a number.
+9. The server cuts a `text` value and the `text` of a `status` to 500 characters and puts a warning in the reply.
+10. Before rung R5, the types `timer` and `countdown` are not known types.
 
 ### 5.3 Samples
 
 1. The server keeps the last 60 values of each `progress` and `counter` register, with their times.
 2. The page uses the samples for the rate, the estimated time to completion and a small trend line.
 3. The samples are kept in memory only. They are not a history.
+4. When the type of a register changes, the server removes its samples.
 
 ## 6. Sources and stale registers
 
@@ -112,6 +121,7 @@ The user only reads the page. The user does not send commands to agents through 
 7. The registers of a source are stale when the source is silent, has not sent the end message, and has no `status` register in state `blocked`.
 8. The page shows a stale register with decreased brightness and with the age of its last update.
 9. A timer of a stale register does not continue to count on the page.
+10. An end message from a source that is not in the tab changes nothing. The server puts a warning in the reply.
 
 ## 7. Log
 
@@ -121,6 +131,7 @@ The user only reads the page. The user does not send commands to agents through 
 4. The maximum length of the text is 2000 characters. The server cuts longer text and puts a warning in the reply.
 5. The server keeps the last 500 log lines for each tab. It discards older lines.
 6. The server accepts a maximum of 20 log lines each second from one source in one tab. It discards the others and adds one log line that gives the number discarded.
+7. A second starts with the first log line after the previous second. The line with the number discarded is added when that second ends, also when no more input arrives. It has the level `warn` and the same source. It is not counted in the limit.
 
 ## 8. API
 
@@ -165,6 +176,8 @@ Optional fields in a register update: `source`, `size` (refer to section 10.4).
 3. The server ignores fields that it does not know. It puts a warning in the reply.
 4. The server rejects an update only when it cannot understand it. Examples: the body is not JSON, a necessary field is missing, a name is empty after correction.
 5. The reply to a rejected update has code 400 and the body `{"ok": false, "error": "...", "example": "..."}`. The example shows a correct request.
+6. The maximum length of a request body is 64 KiB. The server rejects a longer body.
+7. The removal of an item that does not exist is accepted and the reply contains a warning.
 
 ### 8.3 State
 
@@ -210,14 +223,19 @@ The `value` object for each type:
 
 For a timer, `elapsed_ms` is the time counted before the last start.
 
+Tabs and sources are in the sequence of their names. Registers are in the sequence of `order`. Log lines are in the sequence of `id`.
+
 ### 8.4 Stream
 
 1. Each event has a sequence number `seq`. The number increases by 1 for each event.
 2. Event kinds: `register`, `register_removed`, `log`, `log_cleared`, `source`, `tab_removed`.
 3. A `register` event contains the full register object. A `log` event contains the full log line. Each event contains the tab name.
 4. If the page finds a missing sequence number, or connects again, it gets the full state again.
-5. The server sends a maximum of 5 events each second for one register. It sends only the newest value.
+5. The server sends a maximum of 5 events each second for one register, and for one source in one tab. It sends only the newest value. The newest value always arrives.
 6. The page uses `server_time` to correct for a difference between its clock and the server clock.
+7. A `source` event contains the full source object. The server sends it when the time of the last update or the end condition changes.
+8. The state contains all changes up to its `seq`. It can also contain a newer value of a register or a source. The event for that value arrives later and gives the same result.
+9. If a page reads too slowly, the server closes its stream. The page connects again. A slow page does not delay a writer.
 
 ## 9. Client
 
@@ -543,4 +561,13 @@ Contents: section 11.
 | 23 | Where can options be in a command? | At any position before `--`. All that comes after `--` is text. |
 | 24 | Are all parts of the automatic checks fixed to one version? | No. The actions and the go-quality workflow are fixed by commit. The rules of go-quality, its installer and the runner image can change. This is satisfactory while the checks do not publish a program. Examine it again at R4.2. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 24 are from 2026-12-27.
+| 25 | What occurs with an unknown `state`? | The update is rejected and the error gives the permitted states. The server cannot select a correct state for the writer, and an incorrect state misleads the user. |
+| 26 | What occurs with an unknown `size` or `level`? | The size is ignored. The level becomes `info`. The reply contains a warning. |
+| 27 | What does a `total` of 0 mean? | There is nothing to do. It is permitted, with no percentage. |
+| 28 | When does the page get changes of a source? | With a `source` event, with the same limit as a register. The state and the later events then always agree. |
+| 29 | What occurs with a slow page? | The server closes its stream. The page connects again and gets the full state. |
+| 30 | How long can a request body be? | 64 KiB. |
+| 31 | Can a name start or end with a dot or a hyphen? | No. The server removes them. The group or the tab would have an empty name. |
+| 32 | What occurs with the removal of an item that does not exist? | It is accepted with a warning, because the result is the same. |
+
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 32 are from 2026-12-27.
