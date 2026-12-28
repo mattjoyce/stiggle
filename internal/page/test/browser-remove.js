@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { launch, until } from './chrome.js';
 
 const shots = process.argv[2];
+if (shots) mkdirSync(shots, { recursive: true });
 const work = mkdtempSync(path.join(tmpdir(), 'stiggle-remove-'));
 const program = path.join(work, process.platform === 'win32' ? 'stiggle.exe' : 'stiggle');
 execFileSync('go', ['build', '-o', program, '.'], { cwd: path.join(import.meta.dirname, '../../..'), stdio: 'inherit' });
