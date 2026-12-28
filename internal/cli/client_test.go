@@ -345,12 +345,45 @@ func TestPipeWithoutWorkDirectory(t *testing.T) {
 		done := make(chan int, 1)
 		go func() { done <- runClient([]string{"pipe"}, 0, p) }()
 		start := time.Now()
-		if _, err := io.WriteString(writer, strings.Repeat("log x\n", 50_000)); err != nil || time.Since(start) > 2*time.Second {
+		if _, err := io.WriteString(writer, strings.Repeat("log x\n", 50_000)); err != nil || time.Since(start) > time.Second {
 			t.Errorf("%s: %v, the writer waited %v", name, err, time.Since(start))
 		}
 		_ = writer.Close()
 		if code := <-done; code != 0 || out.Len() == 0 {
 			t.Errorf("%s: = %d, %q", name, code, out.String())
+		}
+	}
+}
+
+// With both names, pipe does not need the work directory. Without them, the
+// lines that arrive before it answers are kept.
+func TestPipeSlowWorkDirectory(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"not needed": {"pipe", "--tab", "job", "--source", "worker"},
+		"late":       {"pipe", "--tab", "job"},
+	} {
+		w := newWriter(t)
+		var out bytes.Buffer
+		reader, writer := io.Pipe()
+		p := w.process("", &out, &out)
+		written := make(chan struct{})
+		p.stdin, p.workDir = reader, func() (string, error) {
+			if name == "not needed" {
+				t.Error("pipe looked at the work directory")
+			}
+			<-written
+			return "", nil
+		}
+		done := make(chan int, 1)
+		go func() { done <- runClient(args, 0, p) }()
+		if _, err := io.WriteString(writer, strings.Repeat("counter n inc\n", 50_000)); err != nil {
+			t.Fatal(err)
+		}
+		close(written)
+		_ = writer.Close()
+		if code := <-done; code != 0 || w.value("job", "n") != (state.Counter{Value: 50_000}) {
+			t.Errorf("%s: = %d, %q, %+v", name, code, out.String(), w.value("job", "n"))
 		}
 	}
 }
@@ -378,7 +411,7 @@ func TestPipeReports(t *testing.T) {
 // The word serve in a mistake of a writer must not stop the script.
 func TestServeInAScript(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"typo", "serve"}, {"typo", "--tab", "x", "serve"}, {"--", "serve"}} {
+	for _, args := range [][]string{{"typo", "serve"}, {"typo", "--tab", "x", "serve"}, {"--", "serve"}, {"--tab", "serve", "typo"}, {"--source", "serve"}} {
 		var out bytes.Buffer
 		if code := Run(args, nil, &out, &out); code != 0 || out.Len() == 0 {
 			t.Errorf("Run(%q) = %d, %q", args, code, out.String())

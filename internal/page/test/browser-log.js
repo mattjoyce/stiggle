@@ -40,8 +40,8 @@ async function many(tab, count, label = 'Line') {
 }
 const register = (tab) => send('PUT', `${tab}/reg/files`, { type: 'progress', value: 4, total: 20, source: 'worker' });
 
-const pane = `document.getElementById('log')`;
-const split = `document.getElementById('split')`;
+const pane = `document.getElementById('Log')`;
+const split = `document.getElementById('Split')`;
 async function show(tab, options = {}) {
   const page = await browser.open(`${base}/#${tab}`, options);
   await until('the page shows values', () => page.evaluate(`document.querySelectorAll('.cell').length > 0`));
@@ -110,7 +110,7 @@ const tests = {
     await sleep(100);
     assert.ok(await gap(page) < 2);
     assert.equal(await newestButton(page), null);
-    assert.equal(await page.evaluate('document.activeElement.id'), 'log');
+    assert.equal(await page.evaluate('document.activeElement.id'), 'Log');
 
     // The keyboard scrolls the pane, and the end follows again.
     await key(page, 'PageUp', 33);
@@ -199,9 +199,9 @@ const tests = {
     const page = await show('c');
     await page.evaluate(`localStorage.clear()`);
     const state = () => page.evaluate(`[${split}.orientation, Math.round(${split}.position)]`);
-    const sizes = () => page.evaluate(`['registers', 'log'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [r.width, r.height]; })`);
+    const sizes = () => page.evaluate(`['Registers', 'Log'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [r.width, r.height]; })`);
     const click = async () => {
-      await page.evaluate(`document.querySelector('#tools wa-button').click()`);
+      await page.evaluate(`document.querySelector('#Tools wa-button').click()`);
       await sleep(400);
     };
     const reload = async () => {
@@ -268,7 +268,7 @@ const tests = {
     await viewport(page, 390, 780);
     await sleep(400);
     assert.deepEqual(await state(), ['vertical', 69]);
-    assert.equal(await page.evaluate(`document.querySelector('#tools wa-button').hidden`), true);
+    assert.equal(await page.evaluate(`document.querySelector('#Tools wa-button').hidden`), true);
     const [registers, lines] = await sizes();
     assert.ok(registers[0] === 390 && lines[0] === 390 && lines[1] > 100);
     await shot(page, 'phone-dark');
@@ -306,9 +306,9 @@ const tests = {
     await page.evaluate(`localStorage.clear()`);
     await page.call('Page.reload');
     await until('the page loads again', () => page.loads === 2);
-    await until('there are no tabs', () => page.evaluate(`!document.getElementById('empty').hidden`));
+    await until('there are no tabs', () => page.evaluate(`!document.getElementById('Empty').hidden`));
     // The division changes while it is hidden.
-    await page.evaluate(`document.querySelector('#tools wa-button').click()`);
+    await page.evaluate(`document.querySelector('#Tools wa-button').click()`);
     await sleep(300);
     await register('d');
     await many('d', 100);

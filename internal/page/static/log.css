@@ -1,5 +1,5 @@
-/* What is inside #log (card R3.5). */
-#log {
+/* What is inside #Log (card R3.5). */
+#Log {
   padding: 4px 8px;
   font: 12px/1.5 var(--wa-font-family-code);
   /* log.js keeps the position. Two hands on it would move it two times. */

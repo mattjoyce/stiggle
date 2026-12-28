@@ -78,9 +78,6 @@ func (p *plan) add(cmd update.Command) {
 	case isValue(cmd):
 		p.combine(last, newWaiting(cmd))
 	case cmd.Verb == update.Log:
-		if p.logs == maxWaiting {
-			p.dropLog()
-		}
 		last.logs = append(last.logs, cmd)
 		p.logs++
 	default:
@@ -89,11 +86,8 @@ func (p *plan) add(cmd update.Command) {
 		// The steps can have moved.
 		p.steps[len(p.steps)-1].event = &event
 		p.steps = append(p.steps, step{})
-		if len(p.steps) > maxWaiting {
-			p.dropEvent(0)
-			p.lostEvents++
-		}
 	}
+	p.keepLimits()
 }
 
 // putBack returns a command that was not delivered. It is older than all that
@@ -118,6 +112,19 @@ func (p *plan) putBack(cmd update.Command) {
 	default:
 		w := newWaiting(cmd)
 		p.steps = slices.Insert(p.steps, 0, step{event: &w})
+	}
+	p.keepLimits()
+}
+
+// keepLimits discards the oldest log lines and events above the limit. combine
+// has the limit of the values.
+func (p *plan) keepLimits() {
+	for p.logs > maxWaiting {
+		p.dropLog()
+	}
+	for len(p.steps) > maxWaiting {
+		p.dropEvent(0)
+		p.lostEvents++
 	}
 }
 
@@ -169,13 +176,22 @@ func (p *plan) dropAllLogs() {
 func (p *plan) combine(s *step, v waiting) {
 	place := -1
 	if adds(v.command) {
-		// The sequence of additions has no effect on the result.
+		last := -1
 		for i, old := range s.values {
-			if old.register != v.register {
+			if old.register == v.register {
+				last = i
+			}
+		}
+		for i, old := range s.values {
+			// The sequence of additions has no effect on the result, so an old
+			// one can move to the last place. The page shows the source of the
+			// last command, and that must be the source of this one.
+			if old.register != v.register || i != last && !adds(old.command) {
 				continue
 			}
 			if sum, ok := increase(old.command, v.command); ok {
-				s.values[i].command = sum
+				copy(s.values[i:last], s.values[i+1:last+1])
+				s.values[last] = waiting{v.register, sum}
 				return
 			}
 		}

@@ -8,7 +8,7 @@
 //
 // It reads the packages and runs nothing from them.
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const WEB_AWESOME = '3.16.0';
@@ -53,23 +53,28 @@ if (unknown.length > 0) fail(`Add the licence of ${unknown.join(', ')} to third-
 const page = import.meta.dirname;
 // Not "vendor": Go leaves directories with that name out of a module download.
 const target = path.join(page, 'static', 'lib');
-rmSync(target, { recursive: true, force: true });
+// A copy that fails must not damage the library that is there.
+const staging = path.join(page, 'lib-new');
+rmSync(staging, { recursive: true, force: true });
+process.on('exit', () => rmSync(staging, { recursive: true, force: true }));
 for (const [file, from] of files) copy(from, path.join('webawesome', file));
 copy(path.join(webAwesome, 'LICENSE.md'), 'webawesome/LICENSE.md');
 for (const icon of icons) copy(path.join(fontAwesome, 'svgs', 'solid', `${icon}.svg`), `icons/${icon}.svg`);
 copy(path.join(fontAwesome, 'LICENSE.txt'), 'icons/LICENSE.txt');
 
-const copied = readdirSync(target, { recursive: true, withFileTypes: true })
+const copied = readdirSync(staging, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile())
   .map((entry) => path.join(entry.parentPath, entry.name));
 let bytes = 0;
 const list = copied.map((file) => {
   const content = readFileSync(file);
   bytes += content.length;
-  const name = path.relative(target, file).split(path.sep).join('/');
+  const name = path.relative(staging, file).split(path.sep).join('/');
   return { name, line: `${createHash('sha256').update(content).digest('hex')}  ${name}\n` };
 });
 list.sort((a, b) => (a.name < b.name ? -1 : 1));
+rmSync(target, { recursive: true, force: true });
+renameSync(staging, target);
 writeFileSync(path.join(page, 'vendored.txt'), list.map((file) => file.line).join(''));
 console.log(`${copied.length} files, ${bytes} bytes`);
 
@@ -87,8 +92,8 @@ function imports(file, text) {
 }
 
 function copy(from, to) {
-  mkdirSync(path.dirname(path.join(target, to)), { recursive: true });
-  cpSync(from, path.join(target, to));
+  mkdirSync(path.dirname(path.join(staging, to)), { recursive: true });
+  cpSync(from, path.join(staging, to));
 }
 
 function checkVersion(directory, want) {

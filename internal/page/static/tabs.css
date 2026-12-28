@@ -1,5 +1,5 @@
 /* Reserve space for the group row so live changes do not move the panes. */
-#strip {
+#Strip {
   --strip-row-height: 34px;
 }
 

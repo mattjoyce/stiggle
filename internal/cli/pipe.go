@@ -59,6 +59,8 @@ func runPipe(args []string, p process) (ok bool) {
 		}
 	}()
 
+	// The writer must not wait for a work directory that answers slowly.
+	p.stdin = readAhead(p.stdin)
 	found := make(chan *pipeSetup, 1)
 	go func() {
 		var setup *pipeSetup

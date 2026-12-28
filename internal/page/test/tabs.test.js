@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pick } from '../static/tabs.js';
+import { pick as choose } from '../static/tabs.js';
 
+const pick = (tabs, hash, shown, removed = []) => choose({ tabs, removed }, hash, shown).tab;
 const list = (...names) => names.map((name) => ({ name }));
 
 test('the address gives the tab with that exact name (T14)', () => {
@@ -40,11 +41,18 @@ test('adding earlier tabs keeps the shown or addressed tab', () => {
 
 test('removal goes to the next or previous tab in the group, then to a nearby group', () => {
   const tabs = list('a', 'job', 'job.first', 'job.third', 'z');
-  assert.equal(pick(tabs, '#job.second', 'job.second'), tabs[3]);
-  assert.equal(pick(tabs, '#job.z', 'job.z'), tabs[3]);
-  assert.equal(pick(tabs, '#job/', 'job.second'), tabs[1]);
-  assert.equal(pick(tabs, '#job', 'job'), tabs[1]);
-  assert.equal(pick(list('a', 'z'), '#job.first', 'job.first').name, 'z');
-  assert.equal(pick(list('a', 'z'), '#zz', 'zz').name, 'z');
-  assert.equal(pick([], '#a', 'a'), null);
+  assert.equal(pick(tabs, '#job.second', 'job.second', ['job.second']), tabs[3]);
+  assert.equal(pick(tabs, '#job.z', 'job.z', ['job.z']), tabs[3]);
+  assert.equal(pick(tabs, '#job/', 'job.second', ['job.second']), tabs[1]);
+  assert.equal(pick(tabs, '#job', 'job', ['job']), tabs[1]);
+  assert.equal(pick(list('a', 'z'), '#job.first', 'job.first', ['job.first']).name, 'z');
+  assert.equal(pick(list('a', 'z'), '#zz', 'zz', ['zz']).name, 'z');
+  assert.equal(pick([], '#a', 'a', ['a']), null);
+});
+
+test('a tab that is only missing keeps its address, and comes back (T8)', () => {
+  const state = (...names) => ({ tabs: list(...names), removed: [] });
+  assert.deepEqual(choose(state(), '#job.two', 'job.two'), { tab: null, notice: 'Tab or group not found' });
+  assert.deepEqual(choose(state('a'), '#job.two', 'job.two'), { tab: { name: 'a' }, notice: 'Tab or group not found' });
+  assert.deepEqual(choose(state('a', 'job.two'), '#job.two', 'a'), { tab: { name: 'job.two' }, notice: '' });
 });

@@ -8,8 +8,12 @@
 
 // The server keeps the same number (MaxLogLines in internal/state).
 const MAX_LOG_LINES = 500;
+const MAX_REMOVED = 100;
 
-export const EMPTY = { seq: 0, tabs: [] };
+// removed is ours. It has the names of the tabs that an event removed since the
+// last load. A tab that a new load does not have is not removed: possibly the
+// server started again, and the writer comes back.
+export const EMPTY = { seq: 0, tabs: [], removed: [] };
 
 // load gives the state of a reply of GET /api/state. It keeps the objects of
 // old that did not change, so that the page does not draw all of it again.
@@ -24,7 +28,7 @@ export function load(old, reply) {
     const same = registers === had.registers && sources === had.sources && log === had.log;
     return same ? had : { ...tab, registers, sources, log };
   });
-  return { ...reply, tabs };
+  return { ...reply, tabs, removed: [] };
 }
 
 // apply gives the state after one event of GET /api/stream. An event that the
@@ -53,7 +57,10 @@ export function apply(state, event) {
       next = { ...tab, log: [] };
       break;
     case 'tab_removed':
-      return { ...state, seq: event.seq, tabs: state.tabs.filter((other) => other !== had) };
+      return {
+        ...state, seq: event.seq, tabs: state.tabs.filter((other) => other !== had),
+        removed: [...state.removed.filter((name) => name !== event.tab), event.tab].slice(-MAX_REMOVED),
+      };
     default: // A newer server. The page loads itself again after it connects.
       return { ...state, seq: event.seq };
   }

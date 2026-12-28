@@ -307,10 +307,10 @@ stiggle end
 12. `pipe` sends a maximum of one update each second for each `progress`, `counter` and `text` register. It holds the newest value and sends it when that second ends, also when no more input arrives.
 13. `pipe` combines the held commands of one `counter` into one command with the same result. It does not lose an `inc`.
 14. `pipe` sends all held values before it sends a `status`, `timer`, `countdown`, `end` or `rm` command, and at the end of the input.
-15. `pipe` always continues to read its input, also after a fault in Stiggle. While the server does not answer, `pipe` tries again one time each second and holds all that waits.
+15. `pipe` always continues to read its input, also after a fault in Stiggle. While the server does not answer, `pipe` tries again one time each second and holds all that waits. While the work directory does not answer, `pipe` keeps 4 MiB of the input.
 16. A new `status` replaces an older one of the same register that waits. The same rule applies to `rm` and `end`.
 17. `pipe` holds a maximum of 1024 log lines, 1024 values and 1024 commands of rule 14. Above that, it discards the oldest log lines or commands and writes a warning.
-18. After the end of the input, `pipe` sends all that waits, for a maximum of 5 seconds. Then it discards the log lines and sends the others for 5 more seconds. If the server does not answer, `pipe` ends in 1.5 seconds.
+18. After the end of the input, `pipe` sends all that waits, for a maximum of 5 seconds. Then it discards the log lines and sends the others for 5 more seconds. A command on its way does not make this time longer. If the server does not answer, `pipe` ends in 1.5 seconds.
 19. `pipe` does not do a `rm` on a last line that has no line end. The writer was perhaps stopped in the middle of a name.
 
 ## 10. Page
@@ -337,10 +337,10 @@ stiggle end
 
 ### 10.2.1 Connection
 
-1. When the page has no connection, a band shows the time when it was lost. The old values stay, with less contrast.
+1. When the page has no connection, a band shows the time when the page noticed the loss. The old values stay, with less contrast.
 2. The server sends a comment each 15 seconds. If the page gets nothing for 40 seconds, it connects again.
-3. After each new connection, the page gets the full state. If the program has a different version, the page loads itself again.
-4. A browser permits approximately 6 open pages for one server.
+3. After each new connection, the page gets the full state. The page contains its version. If the program has different page files, the page loads itself again.
+4. A browser permits 6 connections to one server, and each open page uses one. Thus 5 pages in one browser operate. A sixth page gets no data, and removals fail while it is open.
 
 ### 10.3 Widgets
 
@@ -398,7 +398,7 @@ This section is part of rung R6. Before that, the server stores the `size` field
 5. A group disappears when its last tab is removed. If the user looks at a tab that is removed, the page shows the tab beside it.
 6. The page asks before it removes a log or a tab. It removes a register immediately, but on a touch screen it asks first.
 7. If a removal fails, the page tells the user. While there is no connection, the page does not offer removals.
-8. If there is no tab with the name in the address, the page says so and waits for it. Capital and small letters are different in the address.
+8. If there is no tab with the name in the address, the page says so and waits for it. This includes the tab that the user looked at before a restart of the server. Capital and small letters are different in the address.
 
 ### 10.8 Colours
 
@@ -613,15 +613,17 @@ Contents: section 11.
 | 41 | Where is the time for `--every`? | It is the modification time of an empty file. Windows does not permit the replacement of a file that a different process has open. |
 | 42 | Who corrects names? | The server, and the client before it makes the path of a request. `rm ..` must not become the removal of a tab. |
 | 43 | How long can a slow server hold a script at the end of `pipe`? | 10 seconds. The shell waits for `pipe`, so this is a delay of the writer. The last values and states have priority over the log lines. |
-| 44 | What does a combined `inc` of two writers show as its source? | The writer whose command is sent last. The value is correct, and each writer is recorded. |
-| 45 | When does a mistake with `serve` give exit code 1? | When the first word is an option, because a supervisor starts the server like that. In all other cases it can be the script of a writer, and the exit code is 0. |
+| 44 | What does a combined `inc` of two writers show as its source? | The writer of the last command. `pipe` adds the commands of each writer and sends the sum of the last writer last. The value is correct, and each writer is recorded. |
+| 45 | When does a mistake with `serve` give exit code 1? | When the first word is an option, because a supervisor starts the server like that. In all other cases it can be the script of a writer, and the exit code is 0. The word can also be the value of an option of a writer, as in `--tab serve`. |
 | 46 | What occurs when the work directory was removed? | Its name does not count, because a new directory with that name belongs to a different writer. |
-| 47 | Why does the page not use the tabs of the library? | They are buttons that show a part of one page. Our tabs are addresses. Links give a new window, Back, Forward and a copy of the address with no code. |
+| 47 | Why does the page not use the tabs of the library? | They are buttons that show a part of one page. Our tabs are addresses. Links give a new window, Back, Forward and a copy of the address. The browser does most of the work. |
 | 48 | Why does the page not use `EventSource`? | It hides the comments of the server, thus a dead connection looks live. The page reads the stream with `fetch`. |
 | 49 | What does the page do with old values when the connection is lost? | It shows them with less contrast and with the time of the loss. An old value that looks live is false. |
-| 50 | What occurs with an open page when a new version of the program starts? | It loads itself again. The page and the API are always from the same program. |
+| 50 | What occurs with an open page when a new version of the program starts? | It loads itself again if the page files are different. The page contains its own version, so a check that fails changes nothing: the next connection checks again. |
 | 51 | Which removals does the page confirm? | A log and a tab, because they cannot come back. A register comes back with the next update, thus there is no question. On a touch screen an accidental touch is probable, thus there is one. |
 | 52 | How does a user read a text that is cut? | They select the cell with the mouse or the keyboard. The cells stay equal, and nothing depends on a pointer. |
 | 53 | When does the page show an estimate? | Only when it can calculate one. A false estimate is worse than none. The estimate is too short while the total continues to increase. |
+| 54 | What does the page do when its tab is missing after a restart? | It keeps the address, says that the tab is not found and shows it when it comes back. Only an event that removes the tab moves the user to the tab beside it. |
+| 55 | Does a selection of the current group add an entry for Back? | Yes, one that shows no change. This is satisfactory until R6 gives the address of a group its own view. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 53 are from 2026-12-28.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 55 are from 2026-12-28.

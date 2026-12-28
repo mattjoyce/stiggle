@@ -54,7 +54,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// A supervisor must not read a mistake in an option before serve as success.
 	// With a different first word, this can be the script of a writer.
 	options, _ := cutText(args)
-	if len(options) > 0 && strings.HasPrefix(options[0], "-") && (at < 0 || !known(args[at])) && slices.Contains(options, "serve") {
+	if len(options) > 0 && strings.HasPrefix(options[0], "-") && (at < 0 || !known(args[at])) && asksForServer(options) {
 		_, _ = fmt.Fprintf(stderr, "stiggle: unknown word %.64q before serve. Run 'stiggle -h' for usage.\n", args[0])
 		return 1
 	}
@@ -98,12 +98,31 @@ func commandIndex(args []string) int {
 	return -1
 }
 
-func takesValue(option string) bool {
-	switch strings.TrimPrefix(strings.TrimPrefix(option, "-"), "-") {
-	case "config", "addr", "db", "stale", "tab", "source", "size", "level", "every":
-		return true
+// asksForServer finds the word serve, but not as a value of an option that only
+// a writer uses: serve can be the name of a tab.
+func asksForServer(options []string) bool {
+	for i, option := range options {
+		if option == "serve" && (i == 0 || !clientOption(options[i-1])) {
+			return true
+		}
 	}
 	return false
+}
+
+func clientOption(option string) bool {
+	switch strings.TrimLeft(option, "-") {
+	case "tab", "source", "size", "level", "every":
+		return strings.HasPrefix(option, "-")
+	}
+	return false
+}
+
+func takesValue(option string) bool {
+	switch strings.TrimPrefix(strings.TrimPrefix(option, "-"), "-") {
+	case "config", "addr", "db", "stale":
+		return true
+	}
+	return clientOption(option)
 }
 
 // runServe runs the server until the user or a supervisor stops it. The rule

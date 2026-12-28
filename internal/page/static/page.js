@@ -3,11 +3,11 @@
 // Each part has one element, one module and one style sheet, and changes
 // nothing outside its element:
 //
-//   tabs.js     #strip      which tab, and the address
-//   widgets.js  #registers  the registers of the tab
-//   log.js      #log        the log of the tab
-//   split.js    #split      the division, with a button in #tools
-//   remove.js   #tools      two buttons, and the dialog for all removals
+//   tabs.js     #Strip      which tab, and the address
+//   widgets.js  #Registers  the registers of the tab
+//   log.js      #Log        the log of the tab
+//   split.js    #Split      the division, with a button in #Tools
+//   remove.js   #Tools      two buttons, and the dialog for all removals
 //
 // A part is made one time with its element. Then update(view) is called when
 // something changed, a maximum of 10 times each second, and also each second
@@ -15,6 +15,7 @@
 //
 //   view.state  the full state, in the shape of GET /api/state (store.js)
 //   view.tab    the tab to show: one of view.state.tabs, or null
+//   view.notice why view.tab is not the tab of the address, or ''. For tabs.js.
 //   view.live   false if the state is old. The page already shows this.
 //   view.now    the time on the server clock, in ms. Use it for ages, not
 //               Date.now().
@@ -33,18 +34,17 @@ import { createWidgets } from './widgets.js';
 const DRAW_INTERVAL = 100; // ms
 
 const byId = (id) => document.getElementById(id);
-const connection = byId('connection');
-createSplit(byId('split'), byId('tools'));
-const removal = createRemoval(byId('tools'));
+const connection = byId('Connection');
+createSplit(byId('Split'), byId('Tools'));
+const removal = createRemoval(byId('Tools'));
 const parts = [
-  createTabs(byId('strip')), createWidgets(byId('registers'), removal.register), createLog(byId('log')), removal,
+  createTabs(byId('Strip')), createWidgets(byId('Registers'), removal.register), createLog(byId('Log')), removal,
 ];
 
 let shown = null; // The name of the tab.
 let waiting = false;
 let drawn = -DRAW_INTERVAL;
 let connected = false;
-let program = null;
 
 const feed = follow(() => {
   if (feed.live && !connected) checkProgram();
@@ -66,9 +66,9 @@ function schedule() {
 function draw() {
   waiting = false;
   drawn = performance.now();
-  const tab = pick(feed.state.tabs, location.hash, shown);
+  const { tab, notice } = pick(feed.state, location.hash, shown);
   shown = tab?.name ?? null;
-  const view = { state: feed.state, tab, live: feed.live, now: feed.now() };
+  const view = { state: feed.state, tab, notice, live: feed.live, now: feed.now() };
   let fault = false;
   for (const part of parts) {
     try {
@@ -79,8 +79,8 @@ function draw() {
     }
   }
   showConnection(fault);
-  byId('empty').hidden = !feed.live || tab !== null;
-  byId('split').hidden = tab === null;
+  byId('Empty').hidden = !feed.live || tab !== null;
+  byId('Split').hidden = tab === null;
 }
 
 function showConnection(fault) {
@@ -93,11 +93,11 @@ function showConnection(fault) {
 }
 
 // checkProgram loads the page again if the server now has a different version
-// of it. A page can stay open for longer than a program.
+// of it. A page can stay open for longer than a program. If the check fails, the
+// next connection checks again.
 async function checkProgram() {
   const reply = await fetch('./', { method: 'HEAD', cache: 'no-store' }).catch(() => null);
   const version = reply?.ok && reply.headers.get('ETag');
-  if (!version) return;
-  program ??= version;
-  if (version !== program) location.reload();
+  // A proxy can add a mark to the tag.
+  if (version && !version.includes(document.documentElement.dataset.version)) location.reload();
 }

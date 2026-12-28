@@ -110,7 +110,7 @@ func values(core *state.Core) string {
 	all := map[string]string{}
 	for _, tab := range core.Snapshot(time.Now()).Tabs {
 		for _, r := range tab.Registers {
-			all[tab.Name+"/"+r.Name] = fmt.Sprintf("%s %+v", r.Type, r.Value)
+			all[tab.Name+"/"+r.Name] = fmt.Sprintf("%s %+v by %s", r.Type, r.Value, r.Source)
 		}
 	}
 	return fmt.Sprint(all)

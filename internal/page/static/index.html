@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-version="">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,15 +15,16 @@
 <script type="module" src="page.js"></script>
 </head>
 <body>
+<!-- The ids have a capital letter, so that no tab has such an address: #log is a tab. -->
 <header>
-  <nav id="strip" aria-label="Tabs"></nav>
-  <div id="tools"></div>
+  <nav id="Strip" aria-label="Tabs"></nav>
+  <div id="Tools"></div>
 </header>
-<p id="connection" role="status">Connecting to the server.</p>
-<p id="empty" hidden>There are no tabs. A tab appears with its first update, for example: <code>stiggle progress files 40/200</code></p>
-<wa-split-panel id="split" orientation="vertical" position="69">
-  <section id="registers" slot="start" aria-label="Registers"></section>
-  <section id="log" slot="end" aria-label="Log" tabindex="0"></section>
+<p id="Connection" role="status">Connecting to the server.</p>
+<p id="Empty" hidden>There are no tabs. A tab appears with its first update, for example: <code>stiggle progress files 40/200</code></p>
+<wa-split-panel id="Split" orientation="vertical" position="69">
+  <section id="Registers" slot="start" aria-label="Registers"></section>
+  <section id="Log" slot="end" aria-label="Log" tabindex="0"></section>
 </wa-split-panel>
 </body>
 </html>

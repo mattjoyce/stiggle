@@ -58,7 +58,8 @@ func Handler() (http.Handler, error) {
 		header.Set("Content-Security-Policy", policy)
 		header.Set("Referrer-Policy", "no-referrer")
 		// The browser keeps the files but asks each time. The tag is the same
-		// for all files, so that an open page can ask if the program changed.
+		// for all files, and / also contains it, so that an open page can ask
+		// if the program changed.
 		header.Set("Cache-Control", "no-cache")
 		header.Set("ETag", version)
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(found.content))
@@ -91,5 +92,16 @@ func load(source fs.FS) (files map[string]file, version string, err error) {
 		files[address] = file{content, contentType}
 		return nil
 	})
-	return files, `"` + hex.EncodeToString(sum.Sum(nil)[:16]) + `"`, err
+	if err != nil {
+		return nil, "", err
+	}
+	version = hex.EncodeToString(sum.Sum(nil)[:16])
+	const place = `data-version="`
+	start := files["/"]
+	if bytes.Count(start.content, []byte(place+`"`)) != 1 {
+		return nil, "", fmt.Errorf("index.html must have one empty %s\"", place)
+	}
+	start.content = bytes.Replace(start.content, []byte(place), []byte(place+version), 1)
+	files["/"] = start
+	return files, `"` + version + `"`, nil
 }

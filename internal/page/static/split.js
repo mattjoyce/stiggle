@@ -1,7 +1,7 @@
 // The division between the panes (SPEC.md 10.2 rule 4, card R3.5).
 //
-// It owns the attributes of #split (not its two children) and its own button
-// in #tools. It does not depend on the state, so it has no update.
+// It owns the attributes of #Split (not its two children) and its own button
+// in #Tools. It does not depend on the state, so it has no update.
 //
 // The words here are about the panes. The library names the orientation after
 // the movement of the divider: "vertical" puts one pane above the other.

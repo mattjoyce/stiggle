@@ -109,7 +109,7 @@ export async function launch() {
   async function report() {
     for (const page of pages) {
       const shows = await page.evaluate(`[location.href, document.title, document.visibilityState,
-        document.getElementById('connection')?.innerText].join(' | ')`).catch((err) => err.message);
+        document.getElementById('Connection')?.innerText].join(' | ')`).catch((err) => err.message);
       console.log([`     page: ${shows}`, ...page.said.slice(-5), ...page.requests.slice(-4)].join('\n       '));
     }
   }

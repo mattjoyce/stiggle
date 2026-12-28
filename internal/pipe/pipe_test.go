@@ -231,6 +231,10 @@ func TestCounterCoalescing(t *testing.T) {
 			[]update.Command{inc(2), counter("other", 8, false)}},
 		{"sources in turn", []update.Command{inc(1), counter("other", 1, false), inc(1), counter("other", 1, false)},
 			[]update.Command{inc(2), counter("other", 2, false)}},
+		{"the last source is last", []update.Command{inc(1), counter("other", 1, false), inc(1)},
+			[]update.Command{counter("other", 1, false), inc(2)}},
+		{"a set stays first", []update.Command{set(4), counter("other", 1, false), inc(1), counter("other", 1, false), inc(1)},
+			[]update.Command{set(4), counter("other", 2, false), inc(2)}},
 		{"overflow", []update.Command{largest, largest}, []update.Command{largest, largest}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -640,6 +644,79 @@ func TestAfterTheEnd(t *testing.T) {
 					t.Errorf("took %v, last = %+v", took, got[len(got)-1])
 				}
 			})
+		})
+	}
+}
+
+// If only log lines wait, Run ends when their time is over. A slow last command
+// does not make the limit longer.
+func TestLimitsAfterTheEnd(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		parse func(string) (update.Command, error)
+		limit time.Duration
+	}{
+		{"log lines", logCommand, timeForLogs + interval},
+		{"events", func(line string) (update.Command, error) {
+			return update.Command{Verb: update.Status, Tab: "batch", Source: "worker", Name: line, State: "ok"}, nil
+		}, timeForAll},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s := start(t, tc.parse, func(ctx context.Context, _ update.Command) error {
+					select {
+					case <-time.After(930 * time.Millisecond):
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				})
+				for i := range 20 {
+					s.write(t, strconv.Itoa(i)+"\n")
+				}
+				at := time.Now()
+				s.finish(t, true)
+				if took := time.Since(at); took > tc.limit {
+					t.Errorf("took %v, want a maximum of %v", took, tc.limit)
+				}
+			})
+		})
+	}
+}
+
+// A command that waits again after a failure does not make the limits larger.
+func TestLimitsInAnOutage(t *testing.T) {
+	t.Parallel()
+	for name, verb := range map[string]update.Verb{"log lines": update.Log, "events": update.Status} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var p plan
+			added := 0
+			add := func() {
+				p.add(update.Command{Verb: verb, Tab: "batch", Source: "worker", Name: strconv.Itoa(added), State: "ok"})
+				added++
+			}
+			for range maxWaiting {
+				add()
+			}
+			for range 50 {
+				cmd, _, found := p.next(time.Now(), true)
+				if !found {
+					t.Fatal("nothing waits")
+				}
+				for range 10 {
+					add()
+				}
+				p.putBack(cmd)
+				if p.size() > maxWaiting {
+					t.Fatalf("%d wait", p.size())
+				}
+			}
+			if lost := p.lostLogs + p.lostEvents; lost+p.size() != added {
+				t.Errorf("%d lost and %d wait, of %d", lost, p.size(), added)
+			}
 		})
 	}
 }

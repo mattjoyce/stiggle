@@ -20,44 +20,44 @@ header {
   gap: 8px;
   border-bottom: 1px solid var(--st-line);
 }
-#strip {
+#Strip {
   flex: 1;
   min-width: 0;
 }
-#tools {
+#Tools {
   display: flex;
   gap: 4px;
   padding: 0 8px;
 }
 
-#connection, #empty {
+#Connection, #Empty {
   margin: 0;
   padding: 6px 10px;
 }
-#connection {
+#Connection {
   background: var(--st-error);
   color: var(--st-background);
   font-weight: 600;
 }
 
-#split {
+#Split {
   flex: 1;
   min-height: 0;
   --divider-width: 5px;
   --min: 10%;
   --max: 90%;
 }
-#split::part(divider) {
+#Split::part(divider) {
   background: var(--st-line);
 }
-#registers, #log {
+#Registers, #Log {
   box-sizing: border-box;
   height: 100%;
   overflow: auto;
 }
 
 /* Without a connection the values are old, and they must not look live. */
-.old #strip, .old #registers, .old #log {
+.old #Strip, .old #Registers, .old #Log {
   filter: grayscale(1);
   opacity: 0.55;
 }

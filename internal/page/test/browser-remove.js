@@ -11,19 +11,27 @@ const shots = process.argv[2];
 const work = mkdtempSync(path.join(tmpdir(), 'stiggle-remove-'));
 const program = path.join(work, process.platform === 'win32' ? 'stiggle.exe' : 'stiggle');
 execFileSync('go', ['build', '-o', program, '.'], { cwd: path.join(import.meta.dirname, '../../..'), stdio: 'inherit' });
-const server = spawn(program, ['serve', '--addr', '127.0.0.1:0'], { cwd: work, stdio: ['ignore', 'pipe', 'inherit'] });
+let server;
+let base;
+async function start(address) {
+  server = spawn(program, ['serve', '--addr', address], { cwd: work, stdio: ['ignore', 'pipe', 'inherit'] });
+  const [line] = await once(server.stdout.setEncoding('utf8'), 'data');
+  base = /http:\/\/[\d.:]*\d/.exec(line)[0];
+}
 let browser;
 try {
-  const [line] = await once(server.stdout.setEncoding('utf8'), 'data');
-  const base = /http:\/\/[\d.:]*\d/.exec(line)[0];
+  await start('127.0.0.1:0');
   const send = async (method, target, data) => {
     const reply = await fetch(`${base}/api/tabs/${target}`, { method, body: JSON.stringify({ source: 'worker', ...data }) });
     assert.equal(reply.status, 200);
   };
-  for (const tab of ['g.one', 'g.two', 'solo']) {
-    for (const name of ['files', 'errors']) await send('PUT', `${tab}/reg/${name}`, { type: 'progress', value: 40, total: 200 });
-    for (const text of ['one', 'two']) await send('POST', `${tab}/log`, { text });
-  }
+  const fill = async (...tabs) => {
+    for (const tab of tabs) {
+      for (const name of ['files', 'errors']) await send('PUT', `${tab}/reg/${name}`, { type: 'progress', value: 40, total: 200 });
+      for (const text of ['one', 'two']) await send('POST', `${tab}/log`, { text });
+    }
+  };
+  await fill('g.one', 'g.two', 'solo');
   browser = await launch();
   const page = await browser.open(`${base}/#g.one`);
   const second = await browser.open(`${base}/#g.one`);
@@ -52,17 +60,32 @@ try {
   await shot('question');
   await page.evaluate(`[...document.querySelectorAll('wa-dialog wa-button')].find((b) => b.textContent === 'Cancel').click()`);
   await until('no question', () => page.evaluate(`!${open}`));
-  assert.equal(await page.evaluate(`document.querySelectorAll('#log .line').length`), 2);
+  assert.equal(await page.evaluate(`document.querySelectorAll('#Log .line').length`), 2);
   const yes = `[...document.querySelectorAll('wa-dialog wa-button')].find((b) => b.textContent === 'Remove').click()`;
   await click('.remove-log');
   await until('the question', () => page.evaluate(open));
   await page.evaluate(yes);
-  await both('no log lines', `document.querySelectorAll('#log .line').length === 0`);
+  await both('no log lines', `document.querySelectorAll('#Log .line').length === 0`);
   await until('no question', () => page.evaluate(`!${open}`));
   assert.equal(await page.evaluate(`document.querySelector('${'.remove-log'}').disabled`), true);
   console.log('ok   the log asks first, and Cancel removes nothing');
 
-  const strip = `[...document.querySelectorAll('#strip a')].map((a) => a.textContent).join()`;
+  await click('.remove-log');
+  assert.equal(await page.evaluate(open), false);
+  await send('POST', 'g.one/log', { text: 'three' });
+  await until('a line', () => page.evaluate(`document.querySelectorAll('#Log .line').length === 1`));
+  await click('.remove-log');
+  await until('the question', () => page.evaluate(open));
+  await page.evaluate(`location.hash = '#g.two'`);
+  await until('the other tab', () => page.evaluate(`document.querySelectorAll('#Log .line').length === 2`));
+  await page.evaluate(yes);
+  await until('no question', () => page.evaluate(`!${open}`));
+  assert.equal(await page.evaluate(`document.querySelectorAll('#Log .line').length`), 2);
+  await page.evaluate(`location.hash = '#g.one'`);
+  await until('the log of the question is empty', () => page.evaluate(`document.querySelectorAll('#Log .line').length === 0 && location.hash === '#g.one'`));
+  console.log('ok   a question keeps its target when the address changes');
+
+  const strip = `[...document.querySelectorAll('#Strip a')].map((a) => a.textContent).join()`;
   for (const [want, group] of [['g,solo,two', true], ['solo', false]]) {
     await click('.remove-tab');
     await until('the question', () => page.evaluate(open));
@@ -74,6 +97,16 @@ try {
   assert.equal(await page.evaluate(`document.querySelector('wa-dialog').label.includes('g.two')`), true);
   console.log('ok   a group goes with its last tab');
 
+  await click('.remove-log');
+  await until('the question', () => page.evaluate(open));
+  server.kill();
+  await once(server, 'exit');
+  await until('a lost connection closes the question', () => page.evaluate(`document.body.classList.contains('old') && !${open}`));
+  await start(base.slice('http://'.length));
+  await fill('solo');
+  await until('the page is live again', () => page.evaluate(`!document.body.classList.contains('old')`));
+  console.log('ok   a lost connection closes a question');
+
   server.kill('SIGSTOP');
   await page.evaluate(`window.fetch = async () => { throw new Error('no answer'); }`);
   await click('.remove[aria-label="Remove files"]');
@@ -84,6 +117,6 @@ try {
   console.log('ok   a removal that fails says so');
 } finally {
   await browser?.close();
-  server.kill('SIGKILL');
+  server?.kill('SIGKILL');
   rmSync(work, { recursive: true, force: true, maxRetries: 5 });
 }

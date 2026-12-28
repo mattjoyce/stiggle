@@ -1,6 +1,6 @@
 // The log pane (SPEC.md 10.2, card R3.5).
 //
-// It owns all that is inside #log, the scroll position of #log, and log.css.
+// It owns all that is inside #Log, the scroll position of #Log, and log.css.
 // It shows the log of view.tab. The divider is in split.js.
 //
 // Each tab has its own place: it follows the newest line, or it stays at the

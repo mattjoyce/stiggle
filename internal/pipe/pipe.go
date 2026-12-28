@@ -86,11 +86,13 @@ func (e *engine) run(ctx context.Context, commands <-chan update.Command) bool {
 		var wake <-chan time.Time
 		if e.sending == nil {
 			now := time.Now()
-			if commands == nil && e.plan.size() == 0 {
-				return true
-			}
 			if !e.ended.IsZero() && now.Sub(e.ended) >= timeForLogs {
 				e.plan.dropAllLogs()
+			}
+			// This must be after all that makes the plan smaller. With no
+			// input and nothing to send, nothing wakes the select below.
+			if commands == nil && e.plan.size() == 0 {
+				return true
 			}
 			if e.outOfTime(now) {
 				e.left = e.plan.size()
@@ -167,6 +169,9 @@ func (e *engine) lastTry() time.Time {
 func (e *engine) start(ctx context.Context, cmd update.Command, now time.Time) {
 	limit := now.Add(interval)
 	if last := e.lastTry(); !e.ended.IsZero() && !e.downUntil.IsZero() && last.Before(limit) {
+		limit = last
+	}
+	if last := e.ended.Add(timeForAll); !e.ended.IsZero() && last.Before(limit) {
 		limit = last
 	}
 	result := make(chan error, 1)

@@ -1,6 +1,6 @@
-/* What is inside #registers (card R3.4). 32 cells go into the pane of a
+/* What is inside #Registers (card R3.4). 32 cells go into the pane of a
    window of 1280 x 720 without a scroll. */
-#registers {
+#Registers {
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));

@@ -52,8 +52,8 @@ async function fill() {
 }
 
 const text = (id) => `document.getElementById('${id}').innerText`;
-const html = `['strip', 'registers', 'log'].map((id) => document.getElementById(id).innerHTML).join('\\n')`;
-const live = `document.getElementById('connection').hidden && document.querySelectorAll('.cell').length > 0`;
+const html = `['Strip', 'Registers', 'Log'].map((id) => document.getElementById(id).innerHTML).join('\\n')`;
+const live = `document.getElementById('Connection').hidden && document.querySelectorAll('.cell').length > 0`;
 async function show(tab, options) {
   const page = await browser.open(`${base}/#${tab}`, options);
   await until('the page shows values', () => page.evaluate(live));
@@ -63,16 +63,16 @@ async function show(tab, options) {
 const tests = {
   async 'the page shows tabs, values and log lines in less than 1 second (T1)'() {
     const page = await show('build.linux');
-    assert.match(await page.evaluate(text('registers')), /files\s+worker\s+20%\s+40 \/ 200/);
-    assert.match(await page.evaluate(text('log')), /worker The upload failed with code 2/);
+    assert.match(await page.evaluate(text('Registers')), /files\s+worker\s+20%\s+40 \/ 200/);
+    assert.match(await page.evaluate(text('Log')), /worker The upload failed with code 2/);
     const began = Date.now();
     await put('new-tab/reg/files', { type: 'progress', value: 1, total: 5 });
-    await until('the new tab shows', async () => (await page.evaluate(text('strip'))).includes('new-tab'), 1000);
+    await until('the new tab shows', async () => (await page.evaluate(text('Strip'))).includes('new-tab'), 1000);
     console.log(`    a new tab shows after ${Date.now() - began} ms`);
     await page.evaluate(`location.hash = '#new-tab'`);
-    await until('the new tab opens', async () => (await page.evaluate(text('registers'))).includes('1 / 5'), 1000);
+    await until('the new tab opens', async () => (await page.evaluate(text('Registers'))).includes('1 / 5'), 1000);
     await send('DELETE', 'new-tab');
-    await until('the tab goes away', async () => !(await page.evaluate(text('strip'))).includes('new-tab'));
+    await until('the tab goes away', async () => !(await page.evaluate(text('Strip'))).includes('new-tab'));
     clean(page);
   },
 
@@ -118,12 +118,12 @@ const tests = {
     };
     const page = await show('html', { rewrite });
     await sleep(300);
-    assert.equal((await page.evaluate(text('registers'))).split(bad).length - 1, 2 + 1 + 3 * 2);
-    assert.equal((await page.evaluate(text('log'))).split(bad).length - 1, 4 + 1);
-    assert.equal((await page.evaluate(text('strip'))).split(bad).length - 1, 1);
-    assert.equal(await page.evaluate(`document.querySelectorAll('#strip :is(img, script, b), #registers :is(img, script, b), #log :is(img, script, b)').length`), 0);
-    await page.evaluate(`document.querySelectorAll('#strip a')[[...document.querySelectorAll('#strip a')].findIndex((a) => a.textContent === '__proto__')].click()`);
-    await until('the tab __proto__ opens', () => page.evaluate(`document.querySelector('#strip a[aria-current]')?.textContent === '__proto__'`));
+    assert.equal((await page.evaluate(text('Registers'))).split(bad).length - 1, 2 + 1 + 3 * 2);
+    assert.equal((await page.evaluate(text('Log'))).split(bad).length - 1, 4 + 1);
+    assert.equal((await page.evaluate(text('Strip'))).split(bad).length - 1, 1);
+    assert.equal(await page.evaluate(`document.querySelectorAll('#Strip :is(img, script, b), #Registers :is(img, script, b), #Log :is(img, script, b)').length`), 0);
+    await page.evaluate(`document.querySelectorAll('#Strip a')[[...document.querySelectorAll('#Strip a')].findIndex((a) => a.textContent === '__proto__')].click()`);
+    await until('the tab __proto__ opens', () => page.evaluate(`document.querySelector('#Strip a[aria-current]')?.textContent === '__proto__'`));
     assert.equal(await page.evaluate('window.hit'), undefined);
     clean(page);
     await send('DELETE', 'html');
@@ -134,18 +134,18 @@ const tests = {
     for (let i = 0; i < 40; i++) await put(`build.linux/reg/row-${i}`, { type: 'counter', set: i });
     await until('all rows show', () => page.evaluate(`document.querySelectorAll('.cell').length === 49`));
     await page.evaluate(`(() => {
-      window.kept = [...document.querySelectorAll('.cell, .line, #strip a')];
-      document.querySelector('#strip a').focus();
-      document.getElementById('registers').scrollTop = 60;
-      document.getElementById('log').scrollTop = 0;
+      window.kept = [...document.querySelectorAll('.cell, .line, #Strip a')];
+      document.querySelector('#Strip a').focus();
+      document.getElementById('Registers').scrollTop = 60;
+      document.getElementById('Log').scrollTop = 0;
     })()`);
     await put('build.linux/reg/files', { type: 'progress', value: 41, total: 200 });
     await put('a-first/reg/x', { type: 'counter', set: 1 });
     await log('build.linux', 'One more line');
-    await until('the update shows', async () => (await page.evaluate(text('registers'))).includes('41 / 200'));
-    await until('the line shows', async () => (await page.evaluate(text('log'))).includes('One more line'));
+    await until('the update shows', async () => (await page.evaluate(text('Registers'))).includes('41 / 200'));
+    await until('the line shows', async () => (await page.evaluate(text('Log'))).includes('One more line'));
     assert.deepEqual(await page.evaluate(`[kept.every((e) => e.isConnected), document.activeElement === kept.find((e) => e.localName === 'a'),
-      document.getElementById('registers').scrollTop, document.getElementById('log').scrollTop]`), [true, true, 60, 0]);
+      document.getElementById('Registers').scrollTop, document.getElementById('Log').scrollTop]`), [true, true, 60, 0]);
     clean(page);
     await send('DELETE', 'a-first');
     for (let i = 0; i < 40; i++) await send('DELETE', `build.linux/reg/row-${i}`);
@@ -178,14 +178,14 @@ const tests = {
 
   async 'after a server restart the page shows the same as a new page (T8)'() {
     const page = await show('build.linux');
-    await page.evaluate(`window.kept = document.querySelector('#registers .cell')`);
+    await page.evaluate(`window.kept = document.querySelector('#Registers .cell')`);
     await stopServer();
-    await until('the page shows that it is not connected', () => page.evaluate(`!document.getElementById('connection').hidden`), 1000);
+    await until('the page shows that it is not connected', () => page.evaluate(`!document.getElementById('Connection').hidden`), 1000);
     await sleep(1200);
-    assert.match(await page.evaluate(text('connection')), /^Not connected since \d\d:\d\d:\d\d/);
+    assert.match(await page.evaluate(text('Connection')), /^Not connected since \d\d:\d\d:\d\d/);
     assert.equal(await page.evaluate(`document.title`), 'Stiggle (not live)');
-    assert.equal(await page.evaluate(`getComputedStyle(document.getElementById('registers')).opacity`), '0.55');
-    assert.match(await page.evaluate(text('registers')), /files/);
+    assert.equal(await page.evaluate(`getComputedStyle(document.getElementById('Registers')).opacity`), '0.55');
+    assert.match(await page.evaluate(text('Registers')), /files/);
     if (shots) writeFileSync(path.join(shots, 'not-connected.png'), await page.screenshot());
     await startServer(base.slice('http://'.length));
     await fill();
@@ -200,12 +200,21 @@ const tests = {
   },
 
   async 'an open page loads itself again when the program is different'() {
-    let version = '"first"';
-    const rewrite = ({ url, headers }) => (url.endsWith('/api/state') ? null
-      : { headers: [...headers.filter(({ name }) => name.toLowerCase() !== 'etag'), { name: 'ETag', value: version }] });
+    let version = '1'.repeat(32);
+    let failing = true;
+    const rewrite = ({ url, method, body, headers }) => {
+      if (url.endsWith('/api/state')) return null;
+      const rest = headers.filter(({ name }) => name.toLowerCase() !== 'etag');
+      return {
+        headers: method === 'HEAD' && failing ? rest : [...rest, { name: 'ETag', value: `W/"${version}"` }],
+        body: body.replace(/data-version="\w*"/, `data-version="${version}"`),
+      };
+    };
+    // The first check fails, so only the page itself can tell its version.
     const page = await show('build.linux', { rewrite });
     await sleep(300);
-    version = '"second"';
+    failing = false;
+    version = '2'.repeat(32);
     await stopServer();
     await startServer(base.slice('http://'.length));
     await fill();
@@ -235,7 +244,7 @@ const tests = {
         low.push(...names.slice(0, 3).map((name) => [name + ' on fill', ratio(colour(name), colour('fill'))]).filter(([, value]) => value < 4.5));
         const want = rgb('${backgrounds[theme]}').join();
         if (rgb(getComputedStyle(document.body).backgroundColor).join() !== want) low.push('background');
-        const button = document.querySelector('#tools wa-button').shadowRoot.querySelector('[part~=base]');
+        const button = document.querySelector('#Tools wa-button').shadowRoot.querySelector('[part~=base]');
         if (ratio(getComputedStyle(button).color, colour('background')) < 4.5) low.push('button');
         probe.remove();
         return low;
@@ -248,8 +257,8 @@ const tests = {
 
   async 'the division changes its direction and moves correctly'() {
     const page = await show('build.linux');
-    const divider = `document.getElementById('split').shadowRoot.querySelector('[part~=divider]').getBoundingClientRect()`;
-    await page.evaluate(`document.querySelector('#tools wa-button').click()`);
+    const divider = `document.getElementById('Split').shadowRoot.querySelector('[part~=divider]').getBoundingClientRect()`;
+    await page.evaluate(`document.querySelector('#Tools wa-button').click()`);
     await sleep(400);
     const at = await page.evaluate(`(() => { const box = ${divider}; return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
     const mouse = (type, x) => page.call('Input.dispatchMouseEvent', { type, x, y: at.y, button: 'left', buttons: 1, clickCount: 1 });

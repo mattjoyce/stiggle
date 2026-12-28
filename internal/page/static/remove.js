@@ -1,6 +1,6 @@
 // The removal of a register, a log or a tab (SPEC.md 10.7 rule 4, card R3.6).
 //
-// It owns its two buttons in #tools and one dialog. The page does not change
+// It owns its two buttons in #Tools and one dialog. The page does not change
 // its own state: the server sends the change to each open page.
 //
 // There is no undo. A register needs only one step, because its writer makes
@@ -28,6 +28,7 @@ export function createRemoval(tools) {
 
   let tab = null;
   let path = null; // What the dialog removes, or null if it only shows a fault.
+  let live = false;
 
   function ask(label, text, target) {
     path = target;
@@ -59,6 +60,7 @@ export function createRemoval(tools) {
     ask(`Remove tab ${tab.name}?`, `This removes ${count} ${count === 1 ? 'register' : 'registers'} and the log. You cannot undo it. A writer that continues makes the tab again.`, address(tab.name));
   });
   confirm.addEventListener('click', async () => {
+    if (!live) return;
     confirm.disabled = true; // Two clicks are one removal.
     if (await remove(path)) dialog.open = false;
   });
@@ -71,6 +73,10 @@ export function createRemoval(tools) {
     },
     update(view) {
       tab = view.tab;
+      live = view.live;
+      // After a connection is lost, the same name can be a new thing. A removal
+      // that is on its way continues, and tells its result.
+      if (!live && dialog.open && path !== null && !confirm.disabled) dialog.open = false;
       const name = tab?.name ?? '';
       clear.show(tab !== null && view.live && tab.log.length > 0, `Remove the log of ${name}`);
       drop.show(tab !== null && view.live, `Remove tab ${name}`);

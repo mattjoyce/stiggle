@@ -74,6 +74,9 @@ func TestCacheAsksEachTime(t *testing.T) {
 	if got := get(t, http.MethodHead, "/", nil).Header().Get("ETag"); got != tag {
 		t.Errorf("the tag of / is %s and of /page.js %s; they must be the same", got, tag)
 	}
+	if page := get(t, http.MethodGet, "/", nil).Body.String(); !strings.Contains(page, "data-version="+tag) {
+		t.Errorf("the page does not contain its version %s", tag)
+	}
 }
 
 // The policy blocks scripts and styles in the HTML, so there must be none.

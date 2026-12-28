@@ -96,11 +96,14 @@ func (p process) warn(messages ...string) {
 }
 
 func (p process) find(tab, source string) (where.Place, []string) {
-	dir, err := p.workDir()
-	if err != nil {
-		dir = "" // Find then gives names that do not need it.
+	in := where.Input{LookupEnv: p.lookupEnv, Hostname: p.hostname, Tab: tab, Source: source}
+	if place, all := where.Given(in); all {
+		return place, nil // The work directory can be on a drive that does not answer.
 	}
-	return where.Find(where.Input{WorkDir: dir, LookupEnv: p.lookupEnv, Hostname: p.hostname, Tab: tab, Source: source})
+	if dir, err := p.workDir(); err == nil {
+		in.WorkDir = dir // Without it, Find gives names that do not need it.
+	}
+	return where.Find(in)
 }
 
 // update sends one update. It gives false on a failure.

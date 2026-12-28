@@ -8,7 +8,7 @@ const register = (name, order, value = 1) => ({
 const line = (id, text = 'x') => ({ id, time: '2026-01-01T00:00:00Z', source: 's', level: 'info', text });
 const source = (name, ended = false) => ({ name, last_seen: '2026-01-01T00:00:00Z', ended });
 const tab = (name, parts = {}) => ({ name, sources: [], registers: [], log: [], ...parts });
-const state = (seq, ...tabs) => ({ seq, server_time: '2026-01-01T00:00:00Z', stale_seconds: 600, tabs });
+const state = (seq, ...tabs) => ({ seq, server_time: '2026-01-01T00:00:00Z', stale_seconds: 600, tabs, removed: [] });
 const copy = (value) => JSON.parse(JSON.stringify(value));
 
 function applyAll(from, ...events) {
@@ -32,7 +32,8 @@ test('events give the same state as a new load', () => {
     { kind: 'register_removed', tab: 'm', name: 'gone' },
     { kind: 'tab_removed', tab: 'z' },
   );
-  assert.deepEqual(got, state(17,
+  assert.deepEqual(got.removed, ['z']);
+  assert.deepEqual({ ...got, removed: [] }, state(17,
     tab('a.b', {
       sources: [source('s'), source('t', true)],
       registers: [register('first', 1), register('second', 2, 5)],
@@ -86,6 +87,13 @@ test('a new load keeps the objects that are the same', () => {
   assert.equal(now.tabs[0].registers[1], before.tabs[0].registers[1]);
   assert.equal(now.tabs[0].log[0], before.tabs[0].log[0]);
   assert.notEqual(now.tabs[0].log[1], before.tabs[0].log[1]);
+});
+
+test('the state tells a tab that was removed from a tab that is only missing', () => {
+  const now = applyAll(state(1, tab('a'), tab('b')), { kind: 'tab_removed', tab: 'a' });
+  assert.deepEqual(now.removed, ['a']);
+  const later = load(now, { ...state(1), removed: undefined });
+  assert.deepEqual([later.tabs, later.removed], [[], []]);
 });
 
 test('names that are special in JavaScript are only names', () => {

@@ -113,7 +113,7 @@ const extreme = [
   counter('after', 42),
 ];
 
-const ready = `document.getElementById('connection').hidden && document.querySelectorAll('.cell').length > 0`;
+const ready = `document.getElementById('Connection').hidden && document.querySelectorAll('.cell').length > 0`;
 async function show(tab, { size = [1280, 720], ...options } = {}) {
   const page = await browser.open(`${base}/#${tab}`, options);
   await resize(page, ...size);
@@ -162,7 +162,7 @@ const tests = {
     for (const size of [[1280, 720], [1440, 800], [1920, 950]]) {
       await resize(page, ...size);
       const [inside, pane, sizes, cells] = await page.evaluate(`(() => {
-        const pane = document.getElementById('registers');
+        const pane = document.getElementById('Registers');
         const boxes = [...pane.querySelectorAll('.cell')].map((cell) => cell.getBoundingClientRect());
         return [Math.ceil(pane.firstChild.getBoundingClientRect().height), pane.clientHeight, new Set(boxes.map((box) => box.width.toFixed() + 'x' + box.height.toFixed())).size, boxes.length];
       })()`);
@@ -179,7 +179,7 @@ const tests = {
       await resize(page, width, 720);
       await sleep(1100); // The next drawing measures again.
       const wrong = await page.evaluate(`(() => {
-        const pane = document.getElementById('registers');
+        const pane = document.getElementById('Registers');
         const wrong = pane.scrollWidth > pane.clientWidth ? ['the pane'] : [];
         for (const cell of pane.querySelectorAll('.cell')) {
           const box = cell.getBoundingClientRect();
@@ -204,7 +204,7 @@ const tests = {
       const [focused, hidden, visible] = await page.evaluate(`(() => {
         const cell = document.activeElement;
         const box = cell.firstChild.getBoundingClientRect();
-        const pane = document.getElementById('registers').getBoundingClientRect();
+        const pane = document.getElementById('Registers').getBoundingClientRect();
         const parts = [...cell.querySelectorAll('.name, .source, .value, .note')];
         const hidden = parts.filter((part) => { const inner = part.getBoundingClientRect(); return part.scrollWidth > part.clientWidth + 1 || inner.right > box.right || inner.bottom > box.bottom; });
         return [cell.querySelector('.name').textContent, hidden.map((part) => part.className), box.top >= pane.top - 1 && box.bottom <= pane.bottom + 1];
@@ -263,7 +263,7 @@ const tests = {
     assert.match(cell.join(), /^files,worker,30%,1\d s left,12 \/ 40,(1\.\d\/s|2\.0\/s)$/);
     assert.deepEqual(await page.cell('state'), ['state', 'worker', 'blocked', 'Approve']);
     assert.equal(await page.evaluate(`kept.every((part) => part.isConnected)`), true);
-    const stable = `document.getElementById('registers').innerHTML.replace(/\\d+ s left/, '')`; // The time goes on.
+    const stable = `document.getElementById('Registers').innerHTML.replace(/\\d+ s left/, '')`; // The time goes on.
     const fresh = await show('job');
     assert.equal(await page.evaluate(stable), await fresh.evaluate(stable));
     assert.equal(await page.cell('files', `.querySelector('wa-progress-bar').shadowRoot.getAnimations().length`), 0);
@@ -302,7 +302,7 @@ const tests = {
       'upload', 'planner', 'running', 'Part 3 of 8', 'errors', 'worker', '3']);
     for (const role of ['progressbar', 'image', 'status', 'alert', 'log']) assert.ok(!roles.has(role), role);
     assert.ok(roles.has('list') && roles.has('listitem'), [...roles].join());
-    assert.equal(await page.evaluate(`document.querySelectorAll('#registers [aria-live]').length`), 0);
+    assert.equal(await page.evaluate(`document.querySelectorAll('#Registers [aria-live]').length`), 0);
     clean(page);
   },
 

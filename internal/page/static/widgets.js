@@ -1,6 +1,6 @@
 // The register pane (SPEC.md 10.3, card R3.4).
 //
-// It owns all that is inside #registers, and widgets.css. It shows the
+// It owns all that is inside #Registers, and widgets.css. It shows the
 // registers of view.tab in their sequence. pace.js has the rule for the rate,
 // words.js the text of numbers.
 //

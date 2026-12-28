@@ -36,11 +36,8 @@ type Place struct {
 // the server corrects it and warns. A name that Find makes from a directory is
 // correct already: the writer cannot act on a warning about it.
 func Find(in Input) (Place, []string) {
-	place := Place{
-		Tab:    given(in, in.Tab, "STIGGLE_TAB"),
-		Source: given(in, in.Source, "STIGGLE_SOURCE"),
-	}
-	if place.Tab != "" && place.Source != "" {
+	place, all := Given(in)
+	if all {
 		return place, nil
 	}
 
@@ -59,6 +56,16 @@ func Find(in Input) (Place, []string) {
 		place.Source = makeSource(in.Hostname, dirName(project, name.Source))
 	}
 	return place, warnings
+}
+
+// Given gives the names from the options and the environment. all is false if
+// one is missing.
+func Given(in Input) (place Place, all bool) {
+	place = Place{
+		Tab:    given(in, in.Tab, "STIGGLE_TAB"),
+		Source: given(in, in.Source, "STIGGLE_SOURCE"),
+	}
+	return place, place.Tab != "" && place.Source != ""
 }
 
 func given(in Input, option, variable string) string {

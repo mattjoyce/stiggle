@@ -1,7 +1,7 @@
 // The tab strip and the addresses (SPEC.md 10.1 and 10.7, card R3.3).
 //
 // The address holds the selection. The page calls pick before each drawing,
-// and passes the tab it last showed so a missing tab can have a neighbour.
+// and passes the tab it last showed so a removed tab can have a neighbour.
 import { element, keyed, setText } from './dom.js';
 
 function groupOf(name) {
@@ -32,29 +32,27 @@ function neighbour(tabs, shown) {
   return choices.find((tab) => tab.name >= shown) ?? choices.at(-1) ?? null;
 }
 
-function resolve(tabs, hash, shown) {
-  const current = tabs.find((tab) => tab.name === shown);
-  const fallback = () => current ?? neighbour(tabs, shown);
+// pick gives { tab, notice }: the tab to show or null, and why it is not the tab
+// of the address. With a notice, the address stays, and the page waits for that
+// tab. state is from store.js, with its tabs in name order. hash can be any
+// text. shown is a name or null.
+export function pick({ tabs, removed }, hash, shown) {
+  const nearest = () => tabs.find((tab) => tab.name === shown) ?? neighbour(tabs, shown);
 
-  if (!hash || hash === '#') return { tab: fallback() };
+  if (!hash || hash === '#') return { tab: nearest(), notice: '' };
   const target = readAddress(hash);
-  if (!target) return { tab: fallback(), notice: 'Invalid address' };
+  if (!target) return { tab: nearest(), notice: 'Invalid address' };
 
   if (!target.group) {
     const exact = tabs.find((tab) => tab.name === target.name);
-    if (exact) return { tab: exact };
-    if (target.name === shown) return { tab: fallback() };
+    if (exact) return { tab: exact, notice: '' };
+    if (target.name === shown && removed.includes(shown)) return { tab: nearest(), notice: '' };
   }
 
   const members = tabs.filter((tab) => groupOf(tab.name) === target.name);
-  if (members.some((tab) => tab.name !== target.name)) return { tab: members[0] };
+  if (members.some((tab) => tab.name !== target.name)) return { tab: members[0], notice: '' };
 
-  return { tab: fallback(), notice: 'Tab or group not found' };
-}
-
-// tabs are in name order. hash can be any text. shown is a name or null.
-export function pick(tabs, hash, shown) {
-  return resolve(tabs, hash, shown).tab;
+  return { tab: nearest(), notice: 'Tab or group not found' };
 }
 
 function linksIn(row) {
@@ -69,14 +67,22 @@ function linksIn(row) {
       setText(link.firstChild, item.label);
       link.href = address(item.name, item.group);
       link.classList.toggle('strip-group', item.group);
+      // A tab can have the name of its group.
+      if (item.group) link.setAttribute('aria-label', `${item.name}, group`);
+      else link.removeAttribute('aria-label');
       if (item.current) link.setAttribute('aria-current', item.group ? 'true' : 'page');
       else link.removeAttribute('aria-current');
     },
   });
 }
 
-function showCurrent(row) {
-  const link = row.querySelector('[aria-current]');
+function isVisible(row, link) {
+  const edge = row.getBoundingClientRect();
+  const box = link.getBoundingClientRect();
+  return box.right > edge.left && box.left < edge.right;
+}
+
+function show(row, link) {
   if (!link || row.hidden) return;
   const edge = row.getBoundingClientRect();
   const box = link.getBoundingClientRect();
@@ -100,10 +106,9 @@ export function createTabs(strip) {
 
   const upperLinks = linksIn(upper);
   const lowerLinks = linksIn(lower);
-  const reveal = () => {
-    showCurrent(upper);
-    showCurrent(lower);
-  };
+  const rows = [upper, lower];
+  const currentIn = (row) => row.querySelector('[aria-current]');
+  const reveal = () => rows.forEach((row) => show(row, currentIn(row)));
   const resize = new ResizeObserver(reveal);
   resize.observe(upper);
   resize.observe(lower);
@@ -115,9 +120,8 @@ export function createTabs(strip) {
       const tabs = view.state.tabs;
       const selected = view.tab?.name ?? null;
       const hash = location.hash;
-      const { notice = '' } = resolve(tabs, hash, shown);
-      setText(status, notice);
-      if (!notice) {
+      setText(status, view.live ? view.notice : ''); // Old values cannot tell what exists.
+      if (!view.notice) {
         // Keep the tab when an earlier tab arrives. Keep Back for user clicks.
         const next = selected === null ? '' : address(selected);
         if (next !== hash) history.replaceState(history.state, '', next || location.pathname + location.search);
@@ -125,6 +129,11 @@ export function createTabs(strip) {
 
       if (shown === selected && tabs.length === names.length &&
           tabs.every((tab, i) => tab.name === names[i])) return;
+      // A change of the list must not scroll away from the place of the user:
+      // the link with the focus, or else the current tab if it is visible.
+      const moved = shown !== selected;
+      const stays = rows.map((row) => [document.activeElement, currentIn(row)]
+        .find((link) => row.contains(link) && isVisible(row, link)));
       shown = selected;
       names = tabs.map((tab) => tab.name);
 
@@ -148,7 +157,8 @@ export function createTabs(strip) {
       if (hadFocus && !focused.isConnected) {
         (lower.querySelector('[aria-current]') ?? upper.querySelector('[aria-current]'))?.focus({ preventScroll: true });
       }
-      reveal();
+      if (moved) reveal();
+      else rows.forEach((row, i) => show(row, stays[i]?.isConnected ? stays[i] : null));
     },
   };
 }
