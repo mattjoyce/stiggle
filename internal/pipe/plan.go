@@ -140,8 +140,14 @@ func (p *plan) dropReplaced(event waiting) {
 		return
 	}
 	for i := len(p.steps) - 1; i > 0; i-- {
-		if old := p.steps[i-1].event; old.register == event.register && old.command.Verb == event.command.Verb {
+		old := p.steps[i-1].event
+		if old.register == event.register && old.command.Verb == event.command.Verb {
 			p.dropEvent(i - 1)
+			return
+		}
+		// An end message stops timers. If it went after a command that uses the
+		// time of the server, it would stop them too late.
+		if event.command.Verb == update.End && (old.command.Verb == update.Timer || old.command.Verb == update.Countdown) {
 			return
 		}
 	}

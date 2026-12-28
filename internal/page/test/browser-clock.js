@@ -58,7 +58,8 @@ async function ticks() {
   await timer('timing', 'build', 'start');
   await sleep(500); // Two phases in the same page must both meet their boundaries.
   await timer('timing', 'upload', 'start');
-  await send('POST', 'timing/end', {});
+  // A writer that waits for the user does not become stale.
+  await send('PUT', 'timing/reg/writer', { type: 'status', state: 'blocked' });
   const tab = (await snapshot()).tabs.find(({ name }) => name === 'timing');
   const started = tab.registers.map(({ value }) => Date.parse(value.started));
   const east = 5 * 3600_000;
@@ -101,7 +102,7 @@ async function ticks() {
     }
   }
   assert.equal((await snapshot()).seq, seq, 'no events were sent');
-  assert.deepEqual((await onPage(a, 'build')).slice(1), ['running', false], 'end does not stop a timer or make it stale');
+  assert.deepEqual((await onPage(a, 'build')).slice(1), ['running', false], 'the timer of a blocked writer continues');
 
   await timer('timing', 'build', 'stop');
   await waitFor(a, 'build', 'stopped');
@@ -112,6 +113,13 @@ async function ticks() {
   assert.deepEqual(await onPage(a, 'build'), stopped);
   await timer('timing', 'build', 'reset');
   await until('reset to zero and stopped', async () => (await onPage(a, 'build')).join() === '0:00,stopped,false');
+
+  assert.equal((await onPage(a, 'upload'))[1], 'running');
+  await send('POST', 'timing/end', {});
+  await waitFor(a, 'upload', 'stopped');
+  const ended = await onPage(a, 'upload');
+  await sleep(STALE + 1100);
+  assert.deepEqual(await onPage(a, 'upload'), ended, 'the end message stops a timer, and it does not become stale');
   [a, b].forEach(clean);
 }
 

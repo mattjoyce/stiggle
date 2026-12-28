@@ -28,11 +28,7 @@ func (in TimerAction) next(now time.Time, old Value) (Value, []string, error) {
 		}
 	case "stop":
 		if timer.Running {
-			// Use the same wall time that survives a restart. A clock that
-			// went back before the start must not subtract elapsed time.
-			ms := max(0, now.UnixMilli()-timer.Started.UnixMilli())
-			timer.ElapsedMS += min(ms, math.MaxInt64-timer.ElapsedMS)
-			timer.Running, timer.Started = false, time.Time{}
+			timer = timer.stop(now)
 		}
 	case "reset":
 		timer = Timer{}
@@ -44,6 +40,14 @@ func (in TimerAction) next(now time.Time, old Value) (Value, []string, error) {
 		warnings = append(warnings, lowered("action", in.Action, action))
 	}
 	return timer, warnings, nil
+}
+
+// stop gives a running timer as it is after it stops at the time now.
+func (timer Timer) stop(now time.Time) Timer {
+	// Use the same wall time that survives a restart. A clock that went back
+	// before the start must not subtract elapsed time.
+	ms := max(0, now.UnixMilli()-timer.Started.UnixMilli())
+	return Timer{ElapsedMS: timer.ElapsedMS + min(ms, math.MaxInt64-timer.ElapsedMS)}
 }
 
 func (in SetCountdown) next(now time.Time, _ Value) (Value, []string, error) {

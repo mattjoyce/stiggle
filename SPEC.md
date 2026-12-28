@@ -128,11 +128,11 @@ Countdown rules:
 2. If an update has no source, the server uses the source `unknown` and puts a warning in the reply.
 3. The server records the time of the last update from each source in each tab.
 4. A source becomes silent when it sends no update to the tab in the stale time.
-5. A source can tell the server that its work is completed. This is the end message.
+5. A source can tell the server that its work is completed. This is the end message. The server then stops each running timer for which this source sent the last update.
 6. A subsequent register update or log line from that source in that tab removes the end condition.
 7. The registers of a source are stale when the source is silent, has not sent the end message, and has no `status` register in state `blocked`.
 8. The page shows a stale register with decreased brightness and with the age of its last update.
-9. A running timer of a stale register shows the elapsed time at the end of the stale time. An end message does not stop a timer.
+9. A running timer of a stale register shows the elapsed time at the end of the stale time.
 10. An end message from a source that is not in the tab changes nothing. The server puts a warning in the reply.
 11. The server rejects an end message in which the source is present but is not text. It must not end the work of a different writer.
 12. A source is silent from the end of the stale time. The page calculates this with the server clock. The server sends no event for it.
@@ -336,7 +336,7 @@ stiggle end
 13. `pipe` combines the held commands of one `counter` into one command with the same result. It does not lose an `inc`. The result is exact for whole numbers up to 2^53.
 14. `pipe` sends all held values before it sends a `status`, `timer`, `countdown`, `end` or `rm` command, and at the end of the input. It sends timer and countdown commands in the sequence in which it read them.
 15. `pipe` always continues to read its input, also after a fault in Stiggle. While the server does not answer, `pipe` tries again one time each second and holds all that waits. While the work directory does not answer, `pipe` keeps 4 MiB of the input. A writer that sends more waits a maximum of 1.5 seconds, one time only.
-16. A new `status` replaces an older one of the same register that waits. The same rule applies to `rm` and `end`.
+16. A new `status` replaces an older one of the same register that waits. The same rule applies to `rm` and `end`. But if a `timer` or `countdown` command waits between two `end` commands, `pipe` sends the two, because an end message stops timers.
 17. `pipe` holds a maximum of 1024 log lines, 1024 values and 1024 commands of rule 14. Above that, it discards the oldest log lines or commands and writes a warning.
 18. After the end of the input, `pipe` sends all that waits, for a maximum of 5 seconds. Then it discards the log lines and sends the others for 5 more seconds. A log line that is on its way at the end of its 5 seconds can finish. The limits of 10 and 1.5 seconds include the time for messages. If the server does not answer, `pipe` ends in 1.5 seconds.
 19. `pipe` does not do a `rm` on a last line that has no line end. The writer was perhaps stopped in the middle of a name.

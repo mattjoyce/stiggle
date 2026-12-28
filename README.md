@@ -56,7 +56,7 @@ stiggle status state blocked "Need a decision"   # a coloured flag
 stiggle timer build start                       # start counting elapsed time
 stiggle countdown review 5m                     # set a deadline five minutes from server receipt
 stiggle log "Parsed batch 4"                     # a line in the tab's log
-stiggle end                                      # this writer is finished
+stiggle end                                      # this writer is finished; its timers stop
 ```
 
 In a loop, start one process and send it the commands. It never holds the loop:

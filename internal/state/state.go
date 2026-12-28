@@ -222,8 +222,8 @@ func (c *Core) Log(now time.Time, tabName string, input LogInput) ([]Event, []st
 	return c.takeEvents(), fix.result(), nil
 }
 
-// End records that the work of a source is completed. It does not change the
-// time of the source's last update.
+// End records that the work of a source is completed, and stops the timers that
+// it updated last. It does not change the time of the source's last update.
 func (c *Core) End(now time.Time, tabName, sourceName string) ([]Event, []string, error) {
 	var fix correction
 	tabName, err := fix.apply(name.Tab, tabName)
@@ -242,6 +242,16 @@ func (c *Core) End(now time.Time, tabName, sourceName string) ([]Event, []string
 	case t.sources[sourceName] == nil:
 		fix.warn(fmt.Sprintf("Tab %q has no source %q and nothing was changed; send the source name that you use in your updates.", tabName, sourceName))
 	default:
+		for _, r := range t.sortedRegisters() {
+			timer, ok := r.Value.(Timer)
+			if !ok || !timer.Running || r.Source != sourceName {
+				continue
+			}
+			r.set(now, timer.stop(now))
+			if c.permit(&r.sent, now) {
+				c.emitRegister(t, r)
+			}
+		}
 		s := t.sources[sourceName]
 		c.changeSource(now, t, s, s.LastSeen, true)
 	}

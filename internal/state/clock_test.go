@@ -27,9 +27,6 @@ func TestTimerActions(t *testing.T) {
 		{9, "reset", Timer{}},
 	} {
 		d := step.second * time.Second
-		if d > 0 {
-			f.ok(f.core.End(at(d), "t", "s"))()
-		}
 		f.put(d, "clock", TimerAction{Action: step.action})()
 		r := f.register("clock")
 		s := f.tab("t").Sources[0]
@@ -37,6 +34,45 @@ func TestTimerActions(t *testing.T) {
 			s.Ended || !s.LastSeen.Equal(at(d)) {
 			t.Errorf("at %v, %s: register %+v, source %+v, want value %+v", d, step.action, r, s, step.want)
 		}
+	}
+}
+
+func TestEndStopsTimers(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	putBy := func(d time.Duration, register, source string, input Input) {
+		f.ok(f.core.Put(at(d), "t", register, Update{Source: source, Input: input}))()
+	}
+	putBy(0, "left", "s", TimerAction{Action: "start"})
+	putBy(0, "other", "s2", TimerAction{Action: "start"})
+	putBy(0, "handed-over", "s", TimerAction{Action: "start"})
+	putBy(time.Second, "handed-over", "s2", TimerAction{Action: "start"})
+	putBy(time.Second, "stopped", "s", TimerAction{Action: "stop"})
+	putBy(time.Second, "deadline", "s", SetCountdown{Deadline: at(time.Hour)})
+	before := f.tab("t").Registers
+
+	events, _, err := f.core.End(at(5*time.Second), "t", "s")
+	if err != nil || len(events) != 2 || events[0].Kind != KindRegister || events[1].Kind != KindSource {
+		t.Fatalf("End gave events %+v, error %v; want the timer and then the source", events, err)
+	}
+	f.events = append(f.events, events...)
+	for i, r := range f.tab("t").Registers {
+		if r.Name == "left" {
+			if r.Value != (Timer{ElapsedMS: 5000}) || !r.Updated.Equal(at(5*time.Second)) || r.Source != "s" {
+				t.Errorf("after the end message: %+v", r)
+			}
+		} else if !reflect.DeepEqual(r, before[i]) {
+			t.Errorf("the end message changed %+v to %+v", before[i], r)
+		}
+	}
+
+	// A second end message changes nothing. A start continues the count.
+	if events, _, _ := f.core.End(at(8*time.Second), "t", "s"); len(events) != 0 {
+		t.Errorf("a second end message gave %+v", events)
+	}
+	putBy(10*time.Second, "left", "s", TimerAction{Action: "start"})
+	if got := f.register("left").Value; got != (Timer{Running: true, Started: at(10 * time.Second), ElapsedMS: 5000}) {
+		t.Errorf("start after the end message: %+v", got)
 	}
 }
 
