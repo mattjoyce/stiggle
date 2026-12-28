@@ -67,7 +67,7 @@ Do not commit home paths, private host names, network addresses, tokens or real 
 
 ## Commits
 
-Use small commits with conventional subjects (`feat:`, `fix:`, `docs:`, `test:`, `chore:`). Agents end each message with:
+Use small commits with conventional subjects (`feat:`, `fix:`, `docs:`, `test:`, `chore:`). Commit often. Push when a rung closes, or earlier if a step needs it, such as a trial release. Agents end each message with:
 
 ```text
 Agent-Harness: <harness> <version>
