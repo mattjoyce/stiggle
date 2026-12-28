@@ -142,6 +142,12 @@ func TestFileFollowsTheState(t *testing.T) {
 					_, _, err = core.Put(now, tab, pick("r", 6), state.Update{Source: source, Input: state.SetText{Value: pick("v", 3)}})
 				case 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59:
 					_, _, err = core.Put(now, tab, pick("r", 6), state.Update{Source: source, Input: state.SetCounter{Value: random.Float64()}})
+				case 60, 61, 62, 63, 64, 65, 66, 67, 68, 69:
+					action := []string{"start", "stop", "reset"}[random.IntN(3)]
+					_, _, err = core.Put(now, tab, pick("r", 6), state.Update{Source: source, Input: state.TimerAction{Action: action}})
+				case 70, 71, 72, 73, 74:
+					seconds := random.Float64() + 1
+					_, _, err = core.Put(now, tab, pick("r", 6), state.Update{Source: source, Input: state.SetCountdown{Seconds: &seconds}})
 				default:
 					for range 8 { // The log goes above its limit.
 						if _, _, err = core.Log(now, tab, state.LogInput{Source: source, Text: pick("line", 99)}); err != nil {
@@ -315,15 +321,49 @@ func TestFileOfVersion1(t *testing.T) {
 		t.Errorf("got %s", asJSON(t, got))
 	}
 	var version int
-	if err := s.conn.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 2 {
+	if err := s.conn.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != schemaVersion {
 		t.Errorf("version = %d, %v", version, err)
+	}
+}
+
+func TestClocksSurviveRestart(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "clock.db")
+	s, _ := open(t, path)
+	core := state.New(0)
+	put := func(at time.Time, name string, input state.Input) {
+		t.Helper()
+		if _, _, err := core.Put(at, "example", name, state.Update{Source: "worker", Input: input}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(start, "timer", state.TimerAction{Action: "start"})
+	put(start.Add(time.Second), "timer", state.TimerAction{Action: "stop"})
+	restartedAt := start.Add(2 * time.Second)
+	put(restartedAt, "timer", state.TimerAction{Action: "start"})
+	put(restartedAt, "paused", state.TimerAction{Action: "reset"})
+	seconds := 90.125
+	put(restartedAt, "countdown", state.SetCountdown{Seconds: &seconds})
+	before := core.Snapshot(restartedAt).Tabs
+	save(t, s, before)
+	closeStore(t, s)
+	_, after := open(t, path)
+	if got, want := asJSON(t, after), asJSON(t, before); got != want {
+		t.Fatalf("after restart: got %s, want %s", got, want)
+	}
+	core = state.New(0, after...)
+	now := restartedAt.Add(20 * time.Second)
+	put(now, "timer", state.TimerAction{Action: "stop"})
+	if got := core.Snapshot(now).Tabs[0].Registers[0].Value; got != (state.Timer{ElapsedMS: 21000}) {
+		t.Errorf("timer did not count across the restart: %+v", got)
 	}
 }
 
 // Another program can change the file between the check and the lock.
 func TestFileThatChangesAfterTheCheck(t *testing.T) {
 	t.Parallel()
-	for mark, want := range map[string]error{"application_id = 7": errNotOurs, "user_version = 3": errNewer} {
+	newer := fmt.Sprintf("user_version = %d", schemaVersion+1)
+	for mark, want := range map[string]error{"application_id = 7": errNotOurs, newer: errNewer} {
 		s, _ := open(t, filepath.Join(t.TempDir(), "s.db"))
 		if _, err := s.conn.ExecContext(t.Context(), "PRAGMA "+mark); err != nil {
 			t.Fatal(err)
@@ -422,6 +462,7 @@ func TestRefusedFiles(t *testing.T) {
 	}
 	used := filepath.Join(dir, "used.db")
 	open(t, used)
+	newer := fmt.Sprintf("PRAGMA user_version = %d", schemaVersion+1)
 	for _, tc := range []struct{ path, want string }{
 		{text, "not a database"},
 		{used, "a different program uses it"},
@@ -429,8 +470,8 @@ func TestRefusedFiles(t *testing.T) {
 		{filepath.Join(dir, "missing", "s.db"), "directory exists"},
 		{file("other.db", "PRAGMA application_id = 0"), "different program"},
 		{file("other-id.db", "PRAGMA application_id = 7"), "different program"},
-		{file("newer.db", "PRAGMA user_version = 3"), "newer version"},
-		{file("hidden.db", "PRAGMA user_version = 3; CREATE TABLE pragma_user_version (user_version); INSERT INTO pragma_user_version VALUES (1)"), "newer version"},
+		{file("newer.db", newer), "newer version"},
+		{file("hidden.db", newer+"; CREATE TABLE pragma_user_version (user_version); INSERT INTO pragma_user_version VALUES (1)"), "newer version"},
 		{file("type.db", "INSERT INTO tabs VALUES ('t'); INSERT INTO registers VALUES ('t', 'r', 1, 'dial', '', 's', 0, '{}')"), `"dial" is not known`},
 		{file("tab.db", "INSERT INTO sources VALUES ('t', 's', 0, 0)"), "not the tab"},
 	} {

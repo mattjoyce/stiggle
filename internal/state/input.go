@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mattjoyce/stiggle/internal/name"
@@ -35,7 +36,8 @@ func reject(format string, args ...any) error {
 	return &RejectedError{Reason: fmt.Sprintf(format, args...)}
 }
 
-// Update is a register update. It replaces the full register value.
+// Update is a register update. It replaces the full register value with the
+// result of its input.
 type Update struct {
 	Source string // The name as sent; empty if the writer sent none.
 	Size   string // The size as sent; empty if the writer sent none.
@@ -50,11 +52,10 @@ type LogInput struct {
 }
 
 // Input is the part of an update that depends on the type of the register.
-// It is one of SetProgress, SetCounter, IncCounter, SetStatus and SetText.
 type Input interface {
 	// next gives the new value. It must not change anything. The old value is
 	// nil if the register does not exist.
-	next(old Value) (Value, []string, error)
+	next(now time.Time, old Value) (Value, []string, error)
 }
 
 // SetProgress sets a progress register.
@@ -86,7 +87,7 @@ type SetText struct {
 	Value string
 }
 
-func (in SetProgress) next(Value) (Value, []string, error) {
+func (in SetProgress) next(time.Time, Value) (Value, []string, error) {
 	total := float64(defaultTotal)
 	if in.Total != nil {
 		total = *in.Total
@@ -107,14 +108,14 @@ func (in SetProgress) next(Value) (Value, []string, error) {
 	return Progress{Value: value, Total: total}, warnings, nil
 }
 
-func (in SetCounter) next(Value) (Value, []string, error) {
+func (in SetCounter) next(time.Time, Value) (Value, []string, error) {
 	if !finite(in.Value) {
 		return nil, nil, reject("The counter value is not a number that can be stored; send a finite number in \"set\".")
 	}
 	return Counter(in), nil, nil
 }
 
-func (in IncCounter) next(old Value) (Value, []string, error) {
+func (in IncCounter) next(_ time.Time, old Value) (Value, []string, error) {
 	by := 1.0
 	if in.By != nil {
 		by = *in.By
@@ -127,7 +128,7 @@ func (in IncCounter) next(old Value) (Value, []string, error) {
 	return Counter{Value: sum}, nil, nil
 }
 
-func (in SetStatus) next(Value) (Value, []string, error) {
+func (in SetStatus) next(time.Time, Value) (Value, []string, error) {
 	var warnings []string
 	state := in.State
 	if !knownState(state) {
@@ -141,7 +142,7 @@ func (in SetStatus) next(Value) (Value, []string, error) {
 	return Status{State: state, Text: text}, append(warnings, cutWarnings...), nil
 }
 
-func (in SetText) next(Value) (Value, []string, error) {
+func (in SetText) next(time.Time, Value) (Value, []string, error) {
 	text, warnings := cut(in.Value, MaxValueText)
 	return Text{Value: text}, warnings, nil
 }

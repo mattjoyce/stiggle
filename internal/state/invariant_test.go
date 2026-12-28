@@ -157,14 +157,20 @@ func (r *run) step() {
 
 func (r *run) input() Input {
 	number := float64(r.random.IntN(50))
-	return []Input{
+	choices := []Input{
 		SetProgress{Value: number},
 		SetCounter{Value: number},
 		IncCounter{},
 		IncCounter{},
 		SetStatus{State: "ok"},
+		TimerAction{Action: "start"},
+		TimerAction{Action: "stop"},
+		TimerAction{Action: "reset"},
+		SetCountdown{Deadline: r.now.Add(time.Minute)},
+		SetCountdown{Seconds: new(number + 0.125)},
 		SetText{Value: fmt.Sprint(number)},
-	}[r.random.IntN(6)]
+	}
+	return choices[r.random.IntN(len(choices))]
 }
 
 func (r *run) publish(events []Event) {

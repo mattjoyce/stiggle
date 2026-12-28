@@ -47,7 +47,7 @@ type Register struct {
 	Source  string    `json:"source"`
 	Updated time.Time `json:"updated"`
 	Value   Value     `json:"value"`
-	Samples []Sample  `json:"samples"` // Oldest first; empty for status and text.
+	Samples []Sample  `json:"samples"` // Oldest first; only progress and counter have samples.
 }
 
 // LogLine is one line in the log of a tab. While the server operates, an ID is
@@ -83,7 +83,7 @@ func (s Sample) MarshalJSON() ([]byte, error) {
 	return json.Marshal([2]any{s.Time, s.Value})
 }
 
-// Value is the value of a register: Progress, Counter, Status or Text.
+// Value is the value of a register.
 type Value interface {
 	typeName() string
 	// sample gives the number to keep as a sample, if the type has samples.
@@ -107,6 +107,18 @@ type Status struct {
 	Text  string `json:"text"`
 }
 
+// Timer is an elapsed time with a start time while it runs.
+type Timer struct {
+	Running   bool      `json:"running"`
+	Started   time.Time `json:"started,omitzero"`
+	ElapsedMS int64     `json:"elapsed_ms"`
+}
+
+// Countdown is a deadline.
+type Countdown struct {
+	Deadline time.Time `json:"deadline"`
+}
+
 // Text is the value of a text register.
 type Text struct {
 	Value string `json:"value"`
@@ -121,6 +133,10 @@ func ParseValue(typeName string, raw []byte) (Value, error) {
 		return parse[Counter](raw)
 	case Status{}.typeName():
 		return parse[Status](raw)
+	case Timer{}.typeName():
+		return parse[Timer](raw)
+	case Countdown{}.typeName():
+		return parse[Countdown](raw)
 	case Text{}.typeName():
 		return parse[Text](raw)
 	}
@@ -135,14 +151,18 @@ func parse[V Value](raw []byte) (Value, error) {
 	return value, nil
 }
 
-func (Progress) typeName() string { return "progress" }
-func (Counter) typeName() string  { return "counter" }
-func (Status) typeName() string   { return "status" }
-func (Text) typeName() string     { return "text" }
+func (Progress) typeName() string  { return "progress" }
+func (Counter) typeName() string   { return "counter" }
+func (Status) typeName() string    { return "status" }
+func (Timer) typeName() string     { return "timer" }
+func (Countdown) typeName() string { return "countdown" }
+func (Text) typeName() string      { return "text" }
 
 func (v Progress) sample() (float64, bool) { return v.Value, true }
 func (v Counter) sample() (float64, bool)  { return v.Value, true }
 func (Status) sample() (float64, bool)     { return 0, false }
+func (Timer) sample() (float64, bool)      { return 0, false }
+func (Countdown) sample() (float64, bool)  { return 0, false }
 func (Text) sample() (float64, bool)       { return 0, false }
 
 // Kind is the kind of an Event.

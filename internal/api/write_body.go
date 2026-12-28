@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mattjoyce/stiggle/internal/state"
@@ -72,6 +73,13 @@ func (b *writeBody) registerExample() string {
 		return registerExample + `{"type":"counter","inc":1,"source":"worker"}`
 	case "status":
 		return registerExample + `{"type":"status","state":"running","source":"worker"}`
+	case "timer":
+		return registerExample + `{"type":"timer","action":"start","source":"worker"}`
+	case "countdown":
+		if b.fields["deadline"] != nil {
+			return registerExample + `{"type":"countdown","deadline":"2027-01-01T14:30:00Z","source":"worker"}`
+		}
+		return registerExample + `{"type":"countdown","seconds":90,"source":"worker"}`
 	case "text":
 		return registerExample + `{"type":"text","value":"Working","source":"worker"}`
 	default:
@@ -114,13 +122,13 @@ func (b *writeBody) register() (state.Update, error) {
 	}
 	var input state.Input
 	switch lower := strings.ToLower(kind); lower {
-	case "progress", "counter", "status", "text":
+	case "progress", "counter", "status", "timer", "countdown", "text":
 		if kind != lower {
 			b.warn(fmt.Sprintf("The register type was changed to %q, so send that type in lowercase next time.", lower))
 		}
 		input, err = b.registerInput(lower)
 	default:
-		b.warn(fmt.Sprintf("The register type %s was stored as text, so send progress, counter, status or text next time.", fieldQuote(kind)))
+		b.warn(fmt.Sprintf("The register type %s was stored as text, so send progress, counter, status, timer, countdown or text next time.", fieldQuote(kind)))
 		input = state.SetText{Value: string(b.raw)}
 		source, size := b.optionalString("source"), b.optionalString("size")
 		b.fields = nil // The text contains all fields, so none is ignored.
@@ -145,6 +153,12 @@ func (b *writeBody) registerInput(kind string) (state.Input, error) {
 		b.known = "type, state, text, source, size"
 		value, err := b.requiredString("state")
 		return state.SetStatus{State: value, Text: b.text("text")}, err
+	case "timer":
+		b.known = "type, action, source, size"
+		action, err := b.requiredString("action")
+		return state.TimerAction{Action: action}, err
+	case "countdown":
+		return b.countdown()
 	default: // text
 		b.known = "type, value, source, size"
 		value, err := b.requiredText("value")
@@ -166,6 +180,27 @@ func (b *writeBody) counter() (state.Input, error) {
 	}
 	inc, err := b.optionalNumber("inc")
 	return state.IncCounter{By: inc}, err
+}
+
+func (b *writeBody) countdown() (state.Input, error) {
+	b.known = "type, deadline, seconds, source, size"
+	if b.fields["deadline"] != nil {
+		const want = "an RFC 3339 time such as 2027-01-01T14:30:00Z"
+		value, ok := jsonString(b.take("deadline"))
+		if !ok {
+			return nil, invalidField("deadline", want)
+		}
+		deadline, err := time.Parse(time.RFC3339, value)
+		if err != nil {
+			return nil, invalidField("deadline", want)
+		}
+		if b.take("seconds") != nil {
+			b.warn("The countdown used \"deadline\" and ignored \"seconds\", so send only one next time.")
+		}
+		return state.SetCountdown{Deadline: deadline}, nil
+	}
+	seconds, err := b.number("seconds")
+	return state.SetCountdown{Seconds: &seconds}, err
 }
 
 func (b *writeBody) log() (state.LogInput, error) {

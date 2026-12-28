@@ -28,8 +28,8 @@ const (
 	// applicationID marks the file as ours. It is "Stgl" in ASCII.
 	applicationID = 0x5374676c
 	// schemaVersion increases when an older program must not use the file.
-	// Version 1 had no token, so its program takes a file and does not show it.
-	schemaVersion = 2
+	// Version 2 can move a WAL into the file before refusing an unknown type.
+	schemaVersion = 3
 )
 
 // The columns "updated", "last_seen" and "time" are in milliseconds since 1970.

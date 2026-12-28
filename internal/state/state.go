@@ -134,7 +134,7 @@ func (c *Core) Put(now time.Time, tabName, registerName string, update Update) (
 	if t := c.tabs[tabName]; t != nil && t.registers[registerName] != nil {
 		old = t.registers[registerName].Value
 	}
-	value, warnings, err := update.Input.next(old)
+	value, warnings, err := update.Input.next(now, old)
 	if err != nil {
 		return nil, nil, err
 	}

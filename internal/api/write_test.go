@@ -148,19 +148,72 @@ func TestSpecWriteExamplesAndDelete(t *testing.T) {
 func TestT3UnknownTypeAndT4TypeChange(t *testing.T) {
 	t.Parallel()
 	f := startAPI(t)
-	for _, kind := range []string{"Progress Bar", "timer", "countdown"} {
-		body := " \n" + `{"type":"` + kind + `","source":"worker"}` + "\n"
-		wantWarning(t, f.accepted(t, http.MethodPut, itemPath, body), kind, "progress, counter, status or text")
-		got := f.register(t, "example", "item")
-		if got.Type != "text" || got.Value != (state.Text{Value: body}) {
-			t.Errorf("unexpected fallback for %s: %+v", kind, got)
-		}
+	body := " \n" + `{"type":"Progress Bar","source":"worker"}` + "\n"
+	wantWarning(t, f.accepted(t, http.MethodPut, itemPath, body), "Progress Bar", "progress, counter, status, timer, countdown or text")
+	got := f.register(t, "example", "item")
+	if got.Type != "text" || got.Value != (state.Text{Value: body}) {
+		t.Errorf("unexpected fallback: %+v", got)
 	}
 	warnings := f.accepted(t, http.MethodPut, itemPath, `{"type":"Progress","value":"40","total":"200","source":"worker","state":"ok","extra":1}`)
 	wantWarning(t, warnings, "lowercase", "from \"text\" to \"progress\"", "\"value\"",
 		"\"total\"", "\"state\" was ignored", "\"extra\" was ignored")
 	if got := f.register(t, "example", "item").Value; got != (state.Progress{Value: 40, Total: 200}) {
 		t.Errorf("unexpected corrected progress: %+v", got)
+	}
+}
+
+func TestClockUpdates(t *testing.T) {
+	t.Parallel()
+	f := startAPI(t)
+	wantWarning(t, f.accepted(t, http.MethodPut, itemPath, `{"type":"Timer","action":"START","source":"one","size":"WIDE","extra":0}`),
+		"lowercase", "changed to \"start\"", "changed to \"wide\"", "\"extra\" was ignored")
+	before := f.register(t, "example", "item")
+	f.accepted(t, http.MethodPut, itemPath, `{"type":"timer","action":"start","source":"two"}`)
+	after := f.register(t, "example", "item")
+	if timer, ok := after.Value.(state.Timer); !ok || !timer.Running ||
+		!timer.Started.Equal(before.Updated) || before.Value != after.Value ||
+		after.Source != "two" || after.Size != "" || len(after.Samples) != 0 {
+		t.Errorf("second start: before %+v, after %+v", before, after)
+	}
+	wantWarning(t, f.accepted(t, http.MethodPut, itemPath, `{"type":"countdown","seconds":"90.125","source":"two"}`),
+		"\"seconds\" field was converted", "from \"timer\" to \"countdown\"")
+	reg := f.register(t, "example", "item")
+	if got := reg.Value.(state.Countdown).Deadline.Truncate(time.Millisecond); !got.Equal(reg.Updated.Add(90125 * time.Millisecond)) {
+		t.Errorf("deadline %v for receipt at %v", got, reg.Updated)
+	}
+	wantWarning(t, f.accepted(t, http.MethodPut, itemPath,
+		`{"type":"countdown","deadline":"2020-01-01T14:30:00+02:00","seconds":null,"source":"two"}`), "ignored \"seconds\"")
+	reg = f.register(t, "example", "item")
+	if want := (state.Countdown{Deadline: time.Date(2020, 1, 1, 12, 30, 0, 0, time.UTC)}); reg.Value != want || len(reg.Samples) != 0 {
+		t.Errorf("past deadline = %+v, want %+v", reg, want)
+	}
+}
+
+func TestUnreadableClockUpdates(t *testing.T) {
+	t.Parallel()
+	f := startAPI(t)
+	for _, tc := range []struct{ kind, field, advice string }{
+		{"timer", "", "action"},
+		{"timer", `,"action":3`, "JSON string"},
+		{"timer", `,"action":"go"`, "start, stop or reset"},
+		{"countdown", "", "seconds"},
+		{"countdown", `,"deadline":null,"seconds":90`, "RFC 3339"},
+		{"countdown", `,"deadline":"14:30"`, "RFC 3339"},
+		{"countdown", `,"deadline":"9999-12-31T23:59:59-01:00"`, "four-digit UTC year"},
+		{"countdown", `,"seconds":false`, "finite JSON number"},
+		{"countdown", `,"seconds":"NaN"`, "finite JSON number"},
+		{"countdown", `,"seconds":1e999`, "finite JSON number"},
+		{"countdown", `,"seconds":1e100`, "out of range"},
+		{"countdown", `,"seconds":0`, "out of range"},
+		{"countdown", `,"seconds":-1`, "out of range"},
+	} {
+		reply, _, _ := f.send(t, http.MethodPut, itemPath, `{"type":"`+tc.kind+`"`+tc.field+`}`, http.StatusBadRequest)
+		if !strings.Contains(reply.Error, tc.advice) || !strings.Contains(reply.Example, `"type":"`+tc.kind+`"`) {
+			t.Errorf("bad guidance for %s%s: %+v", tc.kind, tc.field, reply)
+		}
+	}
+	if tabs := f.hub.TabNames(); len(tabs) != 0 {
+		t.Errorf("rejected updates created %v", tabs)
 	}
 }
 
