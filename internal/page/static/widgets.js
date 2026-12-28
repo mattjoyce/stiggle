@@ -1,7 +1,8 @@
-// The register pane (SPEC.md 10.3, card R3.4).
+// The register panes of one tab (SPEC.md 10.3 and 10.4).
 //
-// It owns all that is inside #Registers, and widgets.css. It shows the
-// registers of view.tab in their sequence. pace.js has the rule for the rate,
+// Each instance owns the inside of its scroll pane and shows the registers
+// of view.tab in sequence order. layout.js gives each cell its place.
+// pace.js has the rule for the rate,
 // words.js the text of numbers, stale.js the rule for stale registers, trend.js
 // the points of the trend line.
 //
@@ -12,6 +13,7 @@
 // does not hear each update.
 import { clockDisplay, readClock } from './clock.js';
 import { element, keyed, setText } from './dom.js';
+import { layout } from './layout.js';
 import { pace, secondsLeft } from './pace.js';
 import { knownUntil, staleSources } from './stale.js';
 import { trendPoints } from './trend.js';
@@ -27,20 +29,23 @@ const icons = new Map([
   ['blocked', 'hand'],
 ]);
 
-// createWidgets is called one time. update(view) is called for each drawing,
+// createWidgets makes one set of panes. update(view) is called for each drawing,
 // also each second when nothing changed, so that a rate or an age can change.
 // Refer to page.js for the view. remove(tab, register) is called with two names
 // when the user removes a register. redraw() asks for a drawing of the page. All
 // of the page is then from one moment, also when a clock causes the drawing.
 export function createWidgets(pane, remove, redraw) {
-  const grid = element('div', 'grid');
+  const grid = element('div', 'register-grid');
   grid.setAttribute('role', 'list');
+  pane.classList.add('register-viewport');
   pane.append(grid);
 
   let view;
   let stale; // The sources with stale registers.
   let next; // When the first clock shows its next second.
   let tick;
+  let previous = [];
+  let positions = [];
 
   const made = new WeakMap(); // The parts of each cell.
   const cells = keyed(grid, {
@@ -65,11 +70,18 @@ export function createWidgets(pane, remove, redraw) {
       const tab = view.tab.name;
       cross.addEventListener('click', () => remove(tab, register.name));
       const { texts, draw } = kinds[kind(register)](card, cell);
-      made.set(cell, { head, name, source, age, texts: [name, source, ...texts], draw });
+      made.set(cell, { head, name, source, age, texts: [name, source, age, ...texts], draw });
       return cell;
     },
-    update: (cell, register) => {
-      const { head, name, source, age, draw } = made.get(cell);
+    update: (cell, register, index) => {
+      const parts = made.get(cell);
+      const position = positions[index];
+      if (parts.position !== position) {
+        cell.style.gridColumn = `${position.column} / span ${position.width}`;
+        cell.style.gridRow = `${position.row} / span ${position.height}`;
+        parts.position = position;
+      }
+      const { head, name, source, age, draw } = parts;
       setText(name, register.name);
       setText(source, register.source);
       const staleAt = stale.get(register.source);
@@ -96,7 +108,22 @@ export function createWidgets(pane, remove, redraw) {
       view = newest;
       stale = view.tab && staleSources(view, view.tab);
       next = Infinity;
-      cells(view.tab?.registers ?? []);
+      const registers = view.tab?.registers ?? [];
+      if (registers !== previous && !sameLayout(registers, previous)) {
+        const panes = layout(registers);
+        positions = [];
+        // Four rows per pane, including any empty rows of the last pane.
+        // Keep all cells in one list: a cell can fill a gap in an earlier pane
+        // while it stays after the preceding register in the reading order.
+        grid.style.setProperty('--register-rows', Math.max(1, panes.length) * 4);
+        panes.forEach((cells, pane) => {
+          for (const { index, x, y, width, height } of cells) {
+            positions[index] = { column: x + 1, row: pane * 4 + y + 1, width, height };
+          }
+        });
+      }
+      previous = registers;
+      cells(registers);
       clearTimeout(tick);
       // The page also draws each second. That can be on either side of the second
       // of a clock, and show the same value two times.
@@ -110,6 +137,10 @@ export function createWidgets(pane, remove, redraw) {
       }
     },
   };
+}
+
+function sameLayout(a, b) {
+  return a.length === b.length && a.every(({ name, size }, i) => name === b[i].name && size === b[i].size);
 }
 
 // A high letter can go some pixels out of its line, but that is not a cut.

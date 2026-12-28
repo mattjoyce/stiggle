@@ -23,7 +23,7 @@ export function setText(target, text) {
 //
 //   key(item)              any value, also an object. It must be unique.
 //   create(item)           gives the element.
-//   update(element, item)  optional. Called for each item each time.
+//   update(element, item, index)  optional. Called for each item each time.
 export function keyed(parent, { key, create, update = () => {} }) {
   let shown = new Map();
   return (items) => {
@@ -39,7 +39,8 @@ export function keyed(parent, { key, create, update = () => {} }) {
     for (const child of next.values()) {
       if (child === place) place = place.nextSibling;
       else parent.insertBefore(child, place);
-      update(child, items[i++]);
+      update(child, items[i], i);
+      i++;
     }
   };
 }

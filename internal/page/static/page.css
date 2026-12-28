@@ -50,14 +50,14 @@ header {
 #Split::part(divider) {
   background: var(--st-line);
 }
-#Registers, #Log {
+#Log {
   box-sizing: border-box;
   height: 100%;
   overflow: auto;
 }
 
 /* Without a connection the values are old, and they must not look live. */
-.old #Strip, .old #Registers, .old #Log {
+.old #Strip, .old .register-viewport, .old #Log {
   filter: grayscale(1);
   opacity: 0.55;
 }

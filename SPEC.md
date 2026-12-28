@@ -374,7 +374,7 @@ stiggle end
 
 1. Each widget shows the register name, the value and the source on a small area.
 2. A widget uses its area for data. It has no decoration.
-3. Widgets are in a grid of equal cells, in the order of the sequence numbers. The grid has as many columns as the width permits.
+3. Before rung R6, widgets are in a grid of equal cells in the order of the sequence numbers. The grid has as many columns as the width permits. From rung R6, refer to section 10.4.
 4. The page uses the components of an existing library where a component is applicable. The selected library is Web Awesome (free version).
 5. The page uses the library for the division between the panes, the progress bar, icons, buttons and dialogs. It uses plain HTML for the cells of the grid and for the badges, because the library components add decoration.
 6. The program contains only the library files that the page uses, their icons and their licences. A script makes the list of files.
@@ -396,7 +396,7 @@ The page uses one small clock display in plain HTML for timers and countdowns.
 3. In a stale register, the text, the icon, the bar and the trend line have one quiet colour. The age of the last update is beside the source, for example `12 min ago`. The mark of an error at the edge of the cell keeps its colour.
 4. A trend line shows the samples of a register. The horizontal position of a sample is its time and the vertical position is its value. The oldest time is at the left end and the newest time is at the right end. The lowest value is at the bottom and the highest value is at the top. If all values are equal, the line is flat in the middle.
 5. If there are no samples at 2 different times, the widget shows no line. The area of the line stays, thus no other part moves when the line appears.
-6. In a `progress` widget, the line is between the percentage and the estimated time. It uses only the width that they do not use, thus in a narrow cell it can be very short. In a `counter` widget, the line is below the number.
+6. In a `progress` widget, the line is between the percentage and the estimated time. It uses only the width that they do not use, thus in a narrow cell it can be very short. In a narrow cell, the estimated time can go on the next line. In a `counter` widget, the line is below the number.
 7. A screen reader does not get the line, because the value is already text.
 8. A clock uses the server time. The page changes the display at each second of the count without an event from the server. The clock shows minutes and seconds. It adds hours and days for longer times.
 9. A timer shows full seconds that elapsed. It shows its condition in text: `running`, `stopped` or `held`. A running timer is held when its register is stale or when the page has no connection.
@@ -411,10 +411,10 @@ This section is part of rung R6. Before that, the server stores the `size` field
 1. A writer can give a size to a register: `small`, `medium`, `large` or `wide`.
 2. The page makes cells by division of the register pane into halves. It divides the pane into a left half and a right half, then each half into a top half and a bottom half, and continues in this sequence.
 3. The sizes are fractions of the pane: `small` is one sixteenth, `medium` is one eighth, `large` is one quarter, `wide` is one half.
-4. A register with no size is `small`. If all the registers of the tab go into one pane at `medium`, the page uses `medium` for them. The page does not select a larger size automatically.
-5. The page puts the registers in cells in the order of their sequence numbers. Each register gets the first free cell of its size.
-6. If the registers do not go into one pane, the page adds a second pane below the first pane.
-7. The layout does not depend on the dimensions of the window.
+4. The page uses `small` for registers with no size or an unknown size. It uses `medium` for these registers if the full layout fits in one pane with this change. The page uses the given size for all other registers.
+5. The page puts the registers in cells in the order of their sequence numbers. It checks the panes from first to last. Each register gets the first free cell of its size in the order of division. The reading order stays in the order of the sequence numbers.
+6. If there is no free cell of the necessary size, the page adds a pane below the other panes. The user can scroll to see the other panes.
+7. The layout does not depend on the dimensions of the window. A pane fills the available area. Cells have a minimum height and width. If the area is too small, the user can scroll to see all of the pane.
 
 ### 10.5 Group view
 
@@ -672,7 +672,7 @@ Contents: section 11.
 | 49 | What does the page do with old values when the connection is lost? | It shows them with less contrast and with the time of the loss. An old value that looks live is false. |
 | 50 | What occurs with an open page when a new version of the program starts? | It loads itself again if the page files are different. The page contains its own version, so a check that fails changes nothing: the next connection checks again. |
 | 51 | Which removals does the page confirm? | A log and a tab, because they cannot come back. A register comes back with the next update, thus there is no question. On a touch screen an accidental touch is probable, thus there is one. |
-| 52 | How does a user read a text that is cut? | They select the cell with the mouse or the keyboard. The cells stay equal, and nothing depends on a pointer. |
+| 52 | How does a user read a text that is cut? | They select the cell with the mouse or the keyboard. Before rung R6, the cells stay equal. From rung R6, the positions of the other cells do not change. |
 | 53 | When does the page show an estimate? | Only when it can calculate one. A false estimate is worse than none. The estimate is too short while the total continues to increase. |
 | 54 | What does the page do when its tab is missing after a restart? | It keeps the address, says that the tab is not found and shows it when it comes back. Only an event that removes the tab moves the user to the tab beside it. |
 | 55 | Does a selection of the current group add an entry for Back? | Yes, one that shows no change. This is satisfactory until R6 gives the address of a group its own view. |
