@@ -63,7 +63,7 @@ In a loop, start one process and send it the commands. It never holds the loop:
 
 ```bash
 for i in $(seq 200); do
-  do_work "$i"
+  do_work "$i" >&2   # only commands may go into the pipe
   echo "progress files $i/200"
 done | stiggle pipe
 ```
@@ -94,7 +94,7 @@ The plugin shows each Claude Code session on the page: `running`, `idle`, or `bl
 /plugin install stiggle --marketplace mattjoyce/stiggle
 ```
 
-Set `STIGGLE_URL` before you start Claude Code if the server is on another computer. In a project without a tab, the agent asks you one time which tab to use. The hooks send the names of tools, and never prompts or commands.
+Set `STIGGLE_URL` before you start Claude Code if the server is on another computer. In a project without a tab, the agent asks you which tab to use, and remembers it in a `.stiggle` file. A session stays `blocked` until the tool that you permitted has finished, because Claude Code does not tell when you answer. The hooks send the names of tools, and never prompts or commands.
 
 An agent that is not Claude Code can read the same [skill](plugin/skills/stiggle/SKILL.md).
 

@@ -17,7 +17,7 @@ stiggle use        # without a name: shows the tab, and changes nothing
 - **A tab is chosen:** do not ask. Go to step 2.
 - **No tab is chosen, and a user can answer:** run `stiggle tabs`. Ask the user which tab to use, before the first update. Show the existing tabs as options, and a new name that fits the project, such as `website.build` (tab `build` in group `website`). Then run `stiggle use <tab>` in the top directory of the project. It writes a `.stiggle` file, so no later session asks again.
 - **The user does not want a tab:** do not use Stiggle in this session, and do not ask again.
-- **Nobody can answer** (you run without a user, or you are a subagent): do not run `stiggle use`. Send your updates; they go to a tab with the name of the directory.
+- **Nobody can answer** (you run without a user, or you are a subagent): do not run `stiggle use`. Send your updates from the top directory of the project. They go to a tab with the name of that directory.
 
 ## 2. Report
 
@@ -37,23 +37,27 @@ stiggle log "Parsed batch 4"                     # one event
 - Send one register at most one time each second.
 - Use `--size wide` for the one register that matters most. Send it with each update.
 - Put `--` before text from a variable: `stiggle log -- "$MESSAGE"`.
+- Remove a register that nobody needs any more: `stiggle rm <name>`. Do it also when the user starts different work in the same tab.
 - All that you send is on a page without a login. Do not send secrets.
 - Read what the command writes. A warning tells you how to correct the next command.
 
 In a loop or a script, start one process and give it the commands. It never holds the loop:
 
 ```bash
+n=0; total=$(ls *.csv | wc -l | tr -d ' ')
 for f in *.csv; do
-  n=$((n+1)); parse "$f"
-  echo "progress files-parsed $n/$total"
+  parse "$f" >&2                                 # only commands may go into the pipe
+  n=$((n+1)); echo "progress files-parsed $n/$total"
 done | stiggle pipe
 ```
+
+All that the loop prints goes to `stiggle pipe` as commands. Send the output of other programs to `>&2` or to a file.
 
 If the loop cannot use a pipe, add `--every 2s` to `progress` or to `counter <name> set`.
 
 ## 3. When you wait, and when you stop
 
-Look at `STIGGLE_SOURCE`. If it starts with `claude-`, hooks do this part for you: they show the session as `running`, `blocked` or `idle`, and send `stiggle end`. Do not send these yourself.
+Look at `STIGGLE_SOURCE`. If it starts with `claude-` and a tab is chosen, hooks do this part for you: they show the session as `running`, `blocked` or `idle`, and send `stiggle end`. Do not send these yourself. If no tab is chosen, the hooks only send `stiggle end`.
 
 Without the hooks:
 

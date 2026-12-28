@@ -94,12 +94,12 @@ func TestHookWaitsForEachAgent(t *testing.T) {
 	const sub = `,"agent_id":"../subagent","tool_name":"Bash"`
 	w.hookEvent("PermissionRequest", hookParent, sub)
 	w.hookStatus(parentName, "blocked", "Permission: Bash")
-	// Notification refreshes the existing wait. It must not make a main marker.
+	// Notification must not hide the name of the tool or make a main marker.
 	w.hookEvent("Notification", hookParent, `,"notification_type":"permission_prompt"`)
-	w.hookStatus(parentName, "blocked", "Permission")
+	w.hookStatus(parentName, "blocked", "Permission: Bash")
 	for _, event := range []string{"PostToolBatch", "UserPromptSubmit", "Stop", "StopFailure"} {
 		w.hookEvent(event, hookParent, "")
-		w.hookStatus(parentName, "blocked", "Permission")
+		w.hookStatus(parentName, "blocked", "Permission: Bash")
 	}
 	w.hookEvent("SubagentStop", hookParent, sub)
 	w.hookStatus(parentName, "running", "")
@@ -130,6 +130,115 @@ func TestHookWaitsForEachAgent(t *testing.T) {
 	}
 	w.hookEvent("UserPromptSubmit", hookParent, "")
 	w.hookStatus(parentName, "running", "")
+}
+
+func (w *writer) hookStart(session, start string) {
+	w.t.Helper()
+	if code, _ := w.run(hookJSON("SessionStart", session, fmt.Sprintf(`,"source":%q`, start)), "hook"); code != 0 {
+		w.t.Fatalf("SessionStart = %d", code)
+	}
+}
+
+func TestHookInternalAgentKeepsAnIdleSessionIdle(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	w.hookEvent("UserPromptSubmit", hookParent, "")
+	w.hookEvent("Stop", hookParent, `,"background_tasks":[]`)
+	w.hookEvent("SubagentStop", hookParent, `,"agent_id":"internal","agent_type":""`)
+	w.hookStatus(parentName, "idle", "")
+	if !w.tab("work").Sources[0].Ended {
+		t.Error("an internal agent removed the end condition")
+	}
+}
+
+func TestHookForgetsTheWaitOfADeadAgent(t *testing.T) {
+	t.Parallel()
+	const waits = `,"agent_id":"dead","tool_name":"Bash"`
+	for _, start := range []string{"resume", "compact"} {
+		w := newWriter(t)
+		w.env["STIGGLE_TAB"] = "work"
+		w.hookEvent("PermissionRequest", hookParent, waits)
+		w.hookStart(hookParent, start)
+		w.hookEvent("UserPromptSubmit", hookParent, "")
+		if start == "compact" { // The agent continues, and still waits.
+			w.hookStatus(parentName, "blocked", "Permission: Bash")
+			w.hookEvent("Stop", hookParent, `,"background_tasks":[{}]`)
+			w.hookStatus(parentName, "blocked", "Permission: Bash")
+			w.hookEvent("Stop", hookParent, `,"background_tasks":[]`)
+			w.hookStatus(parentName, "idle", "")
+			w.hookEvent("UserPromptSubmit", hookParent, "")
+		}
+		w.hookStatus(parentName, "running", "")
+	}
+}
+
+func TestHookAfterTheEndOfTheSession(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	w.hookEvent("UserPromptSubmit", hookParent, "")
+	w.hookEvent("SessionEnd", hookParent, "")
+	w.hookEvent("Stop", hookParent, "")
+	w.hookEvent("PostToolBatch", hookParent, "")
+	if tab := w.tab("work"); len(tab.Registers) != 0 || !tab.Sources[0].Ended {
+		t.Errorf("a late hook brought the session back: %+v", tab)
+	}
+	w.hookStart(hookParent, "resume")
+	w.hookEvent("UserPromptSubmit", hookParent, "")
+	w.hookStatus(parentName, "running", "")
+}
+
+// The first hook is slow. The second one starts later and must win.
+func TestHooksReportInSequence(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	endpoint := api.New(w.hub)
+	arrived := make(chan struct{})
+	var requests atomic.Int32
+	slow := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, req *http.Request) {
+		if requests.Add(1) == 1 {
+			close(arrived)
+			time.Sleep(100 * time.Millisecond) // The delay of a network, which is what this tests.
+		}
+		endpoint.ServeHTTP(out, req)
+	}))
+	t.Cleanup(slow.Close)
+	w.env["STIGGLE_URL"] = slow.URL
+	first := make(chan struct{})
+	stop := w.process(hookJSON("Stop", hookParent, `,"background_tasks":[]`), io.Discard, io.Discard)
+	go func() {
+		defer close(first)
+		runClient([]string{"hook"}, 0, stop)
+	}()
+	<-arrived
+	w.hookEvent("UserPromptSubmit", hookParent, "")
+	<-first
+	w.hookStatus(parentName, "running", "")
+	if w.tab("work").Sources[0].Ended {
+		t.Error("the older end message arrived after the prompt")
+	}
+}
+
+// A hook that was killed leaves its lock. SessionEnd must still report.
+func TestHookLockOfADeadHook(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	w.hookEvent("UserPromptSubmit", hookParent, "")
+	p := w.process("", io.Discard, io.Discard)
+	if err := createHookMarker(filepath.Join(p.hookSession(hookParent), hookLock)); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	w.hookEvent("SessionEnd", hookParent, "")
+	if elapsed := time.Since(start); elapsed > client.Limit {
+		t.Errorf("SessionEnd took %v", elapsed)
+	}
+	if tab := w.tab("work"); len(tab.Registers) != 0 || !tab.Sources[0].Ended {
+		t.Errorf("SessionEnd did not report: %+v", tab)
+	}
 }
 
 func TestHookWithNoChosenTab(t *testing.T) {
@@ -347,17 +456,17 @@ func TestHookWaitFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.hookEvent("Elicitation", hookParent, "")
+	w.hookEvent("SessionEnd", hookParent, "")
 	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
 		t.Errorf("old marker directory was not cleaned: %v", err)
 	}
-	w.hookEvent("SessionEnd", hookParent, "")
-	current := filepath.Join(p.hookDir, hookSessionPrefix+tempstate.Key(hookParent))
-	if _, err := os.Stat(current); !os.IsNotExist(err) {
-		t.Errorf("SessionEnd did not forget its waits: %v", err)
+	current := p.hookSession(hookParent)
+	if files, err := os.ReadDir(current); err != nil || len(files) != 1 || files[0].Name() != hookEnded {
+		t.Errorf("files after SessionEnd = %v, %v, want only %q", files, err, hookEnded)
 	}
 
 	// The wait directory is unusable. The status still goes to the server.
-	if err := os.Remove(p.hookDir); err != nil {
+	if err := os.RemoveAll(p.hookDir); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(p.hookDir, nil, 0o600); err != nil {

@@ -501,11 +501,12 @@ The hooks run the command `stiggle hook`, which reads one Claude Code event from
 
 1. Each session has its own source: `claude-` and the first 8 characters of the session identifier. The hook gives this name to all commands of the session in `STIGGLE_SOURCE`. Thus a session that ends does not end a different one.
 2. Each session has one `status` register with the same name as its source. The hook sends it only if a tab is chosen, with a `.stiggle` file or with `STIGGLE_TAB`. It does not make a tab for each directory in which a session starts.
-3. The state is `running` while the agent works, and `blocked` while the agent or one of its subagents waits for the user.
+3. The state is `running` while the agent works, and `blocked` while the agent or one of its subagents waits for the user. Claude Code gives no event when the user permits a tool. Thus the state stays `blocked` until that tool has finished.
 4. When a turn ends and no background work continues, the state is `idle` and the hook sends the end message. The next prompt sets the state to `running`.
 5. When the session ends, the hook removes the register of the session and sends the end message.
 6. The hook sends the name of a tool. It does not send the input of a tool, a prompt or a message.
 7. The hook always ends with exit code 0 in 1.5 seconds. All hooks but the first and the last of a session operate in the background, so the session does not wait for them.
+8. The hooks of one session report one after the other, in the sequence in which they start. A hook waits a maximum of 0.3 seconds for the one before it. A hook that arrives after the end of the session does nothing.
 
 ## 12. Implementation
 
@@ -555,7 +556,7 @@ Quality:
 
 Expected quantities: 10 to 30 tabs, a maximum of 32 registers in a tab, 500 log lines in a tab, 1 to 3 pages open.
 
-Limits: 100 tabs, 100 registers in a tab, 100 sources in a tab. The server rejects an update that needs a new item above a limit. It always accepts updates to items that exist. When a tab has 100 sources, a new source replaces the oldest source that sent the end message and is the source of no register.
+Limits: 100 tabs, 100 registers in a tab, 100 sources in a tab. The server rejects an update that needs a new item above a limit. It always accepts updates to items that exist. A source is finished when it sent the end message, or when it is silent for 7 days. In a full tab, a new register replaces the oldest register of a finished source. A new source replaces the oldest finished source that is the source of no register.
 
 ## 13. The ladder and acceptance tests
 
@@ -726,7 +727,8 @@ Contents: section 11.
 | 81 | Why do all cells become smaller when a tab without sizes gets its ninth register? | Eight at `medium` fill one pane. A rule that remembers the earlier size would make the layout depend on what occurred before, and two pages could show different layouts. A writer who needs a fixed size sends one. |
 | 82 | Why does each Claude Code session have its own source and register? | Two sessions in one project would share a source, and the one that stops would end the other. The user must also see which session waits. |
 | 83 | Why does the end of a turn send the end message? | The agent then does nothing until the user writes. Without the message it becomes stale after 10 minutes, and looks as if it died. The state `blocked` is only for a question that stops work in progress. |
-| 84 | Why does a tab forget old sources? | Each session is a new source. After 100 sessions, the tab would reject all new ones. A source that ended and has no register shows nowhere, so its removal changes nothing that the user sees. |
-| 85 | Why do the hooks send so little? | The input of a tool and a prompt can contain secrets, and the page has no login. |
+| 84 | Why does a full tab forget finished registers and sources? | Each session is a new source and can leave registers. After some months the tab would be full, and new work would not show. The page is for work that continues, so old work goes first. A writer that was killed sends no end message, so 7 days without an update are sufficient. Registers of a writer that operates never go. |
+| 85 | Why do the hooks of a session wait for each other? | They are separate processes. Without that, the end of a turn can arrive after the next prompt, and a session that works would show as idle. |
+| 86 | Why do the hooks send so little? | The input of a tool and a prompt can contain secrets, and the page has no login. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28. Decisions 68 to 85 are from 2026-12-29.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28. Decisions 68 to 86 are from 2026-12-29.

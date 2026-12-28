@@ -21,23 +21,22 @@ import (
 const maxHookInput = 32 << 20
 
 type hookInput struct {
-	SessionID        string          `json:"session_id"`
-	Directory        string          `json:"cwd"`
-	Event            string          `json:"hook_event_name"`
-	Tool             string          `json:"tool_name"`
-	AgentID          string          `json:"agent_id"`
-	NotificationType string          `json:"notification_type"`
-	BackgroundTasks  backgroundTasks `json:"background_tasks"`
+	SessionID        string           `json:"session_id"`
+	Directory        string           `json:"cwd"`
+	Event            string           `json:"hook_event_name"`
+	Tool             string           `json:"tool_name"`
+	AgentID          string           `json:"agent_id"`
+	Start            string           `json:"source"` // for SessionStart: why it started
+	NotificationType string           `json:"notification_type"`
+	BackgroundTasks  *backgroundTasks `json:"background_tasks"`
 }
 
+// backgroundTasks is true if there are tasks. A nil pointer means that Claude
+// Code did not tell.
 type backgroundTasks bool
 
 // UnmarshalJSON records whether there are any tasks.
 func (b *backgroundTasks) UnmarshalJSON(data []byte) error {
-	if bytes.Equal(data, []byte("null")) {
-		*b = false
-		return nil
-	}
 	if len(data) == 0 || data[0] != '[' {
 		return errors.New("background_tasks must be an array")
 	}
@@ -49,10 +48,12 @@ func (b *backgroundTasks) UnmarshalJSON(data []byte) error {
 type waitAction uint8
 
 const (
-	resumeWait waitAction = iota
+	resumeWait  waitAction = iota // This agent works again.
+	releaseWait                   // This agent stopped. It reports only if it waited.
 	recordWait
-	notifyWait
+	notifyWait // The user did not answer yet. Perhaps the wait is known.
 	forgetWaits
+	endSession // Forget the waits, and ignore hooks that arrive later.
 )
 
 type hookReport struct {
@@ -63,8 +64,11 @@ type hookReport struct {
 
 func (in hookInput) report() hookReport {
 	switch in.Event {
-	case "UserPromptSubmit", "PostToolBatch", "SubagentStop", "ElicitationResult":
+	case "UserPromptSubmit", "PostToolBatch", "ElicitationResult":
 		return hookReport{state: "running"}
+	case "SubagentStop":
+		// Internal agents of Claude Code also stop, perhaps after the turn.
+		return hookReport{state: "running", wait: releaseWait}
 	case "PermissionRequest":
 		return hookReport{state: "blocked", text: "Permission: " + in.Tool, wait: recordWait}
 	case "PreToolUse":
@@ -78,16 +82,20 @@ func (in hookInput) report() hookReport {
 			return hookReport{state: "blocked", text: "Permission", wait: notifyWait}
 		}
 	case "Stop":
-		if in.BackgroundTasks {
+		if in.BackgroundTasks == nil {
+			return hookReport{state: "idle", end: true}
+		}
+		if *in.BackgroundTasks {
 			return hookReport{state: "running", text: "Background work"}
 		}
-		return hookReport{state: "idle", end: true}
+		// No agent is left that can wait.
+		return hookReport{state: "idle", wait: forgetWaits, end: true}
 	case "StopFailure":
 		return hookReport{state: "error", text: "The turn failed", end: true}
 	case "Interrupt":
 		return hookReport{state: "idle", wait: forgetWaits, end: true}
 	case "SessionEnd":
-		return hookReport{wait: forgetWaits, end: true, remove: true}
+		return hookReport{wait: endSession, end: true, remove: true}
 	}
 	return hookReport{}
 }
@@ -123,6 +131,9 @@ func (p process) hook(ctx context.Context) {
 
 	source := hookSource(in.SessionID)
 	if in.Event == "SessionStart" {
+		if in.Start != "compact" {
+			clearHookSession(p.hookSession(in.SessionID))
+		}
 		p.hookStart(ctx, in.Directory, source)
 		return
 	}
@@ -133,6 +144,8 @@ func (p process) hook(ctx context.Context) {
 	if in.Event == "UserPromptSubmit" {
 		in.AgentID = ""
 	}
+	unlock := p.lockHooks(ctx, in.SessionID)
+	defer unlock()
 	if !p.hookWaits(in.SessionID, in.AgentID, report.wait) {
 		return
 	}

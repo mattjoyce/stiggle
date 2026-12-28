@@ -145,7 +145,7 @@ func (c *Core) Put(now time.Time, tabName, registerName string, update Update) (
 	}
 	size, warnings := correctSize(update.Size)
 	fix.warn(warnings...)
-	drop, err := c.room(tabName, registerName, sourceName)
+	drop, err := c.room(now, tabName, registerName, sourceName)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -153,7 +153,7 @@ func (c *Core) Put(now time.Time, tabName, registerName string, update Update) (
 	// The update is accepted. Nothing after this line can fail.
 	c.runDue(now)
 	t := c.openTab(tabName)
-	c.dropSource(now, t, drop)
+	c.makeRoom(now, t, drop)
 	r := t.registers[registerName]
 	if r == nil {
 		t.order++
@@ -202,14 +202,14 @@ func (c *Core) Log(now time.Time, tabName string, input LogInput) ([]Event, []st
 	fix.warn(warnings...)
 	text, warnings := cut(input.Text, MaxLogText)
 	fix.warn(warnings...)
-	drop, err := c.room(tabName, "", sourceName)
+	drop, err := c.room(now, tabName, "", sourceName)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	c.runDue(now) // This ends the previous second before a new one starts.
 	t := c.openTab(tabName)
-	c.dropSource(now, t, drop)
+	c.makeRoom(now, t, drop)
 	s := c.see(now, t, sourceName)
 	if !now.Before(s.windowEnd) {
 		s.windowEnd = now.Add(time.Second)
@@ -393,39 +393,75 @@ func (c *Core) TabNames() []string {
 	return names
 }
 
-// room checks the limits without changing the state. It can give the name of
-// a source to drop when the update is accepted. An empty register name is a log line.
-func (c *Core) room(tabName, registerName, sourceName string) (string, error) {
+// abandoned is how long a source is silent before it counts as finished: its
+// writer was killed and cannot send an end message.
+const abandoned = 7 * 24 * time.Hour
+
+// drops are the names of what must go so that an update has room, or "".
+type drops struct{ register, source string }
+
+// room checks the limits without changing the state. A full tab gives the place
+// of its oldest finished register or source to a new one. An empty register
+// name is a log line.
+func (c *Core) room(now time.Time, tabName, registerName, sourceName string) (drops, error) {
+	var drop drops
 	t := c.tabs[tabName]
 	if t == nil {
 		if len(c.tabs) >= MaxTabs {
-			return "", reject("There are already %d tabs, which is the limit; send updates to a tab that exists, or remove one.", MaxTabs)
+			return drop, reject("There are already %d tabs, which is the limit; send updates to a tab that exists, or remove one.", MaxTabs)
 		}
-		return "", nil
+		return drop, nil
 	}
 	if registerName != "" && t.registers[registerName] == nil && len(t.registers) >= MaxRegisters {
-		return "", reject("Tab %q already has %d registers, which is the limit; use the same register name for each update, or remove one.", tabName, MaxRegisters)
+		if drop.register = t.oldestFinishedRegister(now); drop.register == "" {
+			return drop, reject("Tab %q already has %d registers, which is the limit; use the same register name for each update, or remove one.", tabName, MaxRegisters)
+		}
 	}
 	if t.sources[sourceName] == nil && len(t.sources) >= MaxSources {
-		if drop := t.oldestEndedSource(); drop != "" {
-			return drop, nil
+		if drop.source = t.oldestFinishedSource(now, drop.register); drop.source == "" {
+			return drop, reject("Tab %q already has %d sources, which is the limit; use the same source name for each update, or remove the tab.", tabName, MaxSources)
 		}
-		return "", reject("Tab %q already has %d sources, which is the limit; use the same source name for each update, or remove the tab.", tabName, MaxSources)
 	}
-	return "", nil
+	return drop, nil
 }
 
-// oldestEndedSource gives the least recently updated ended source with no
-// registers. For equal times, the source name decides.
-func (t *tab) oldestEndedSource() string {
+func (s *source) finished(now time.Time) bool {
+	return s.Ended || now.Sub(s.LastSeen) > abandoned
+}
+
+// oldestFinishedRegister gives the register with the oldest update whose source
+// is finished. For equal times, the name decides.
+func (t *tab) oldestFinishedRegister(now time.Time) string {
+	var oldest *register
+	for _, r := range t.registers {
+		if s := t.sources[r.Source]; s != nil && !s.finished(now) {
+			continue
+		}
+		if oldest == nil || cmp.Or(r.Updated.Compare(oldest.Updated), cmp.Compare(r.Name, oldest.Name)) < 0 {
+			oldest = r
+		}
+	}
+	if oldest == nil {
+		return ""
+	}
+	return oldest.Name
+}
+
+// oldestFinishedSource gives the finished source with the oldest update that
+// has no register, apart from one that goes too.
+func (t *tab) oldestFinishedSource(now time.Time, without string) string {
 	used := make(map[string]bool, len(t.registers))
 	for _, r := range t.registers {
-		used[r.Source] = true
+		if r.Name != without {
+			used[r.Source] = true
+		}
 	}
 	var oldest *source
 	for _, s := range t.sources {
-		if s.Ended && !used[s.Name] && (oldest == nil || s.LastSeen.Before(oldest.LastSeen) ||
-			(s.LastSeen.Equal(oldest.LastSeen) && s.Name < oldest.Name)) {
+		if used[s.Name] || !s.finished(now) {
+			continue
+		}
+		if oldest == nil || cmp.Or(s.LastSeen.Compare(oldest.LastSeen), cmp.Compare(s.Name, oldest.Name)) < 0 {
 			oldest = s
 		}
 	}
@@ -435,11 +471,15 @@ func (t *tab) oldestEndedSource() string {
 	return oldest.Name
 }
 
-func (c *Core) dropSource(now time.Time, t *tab, name string) {
-	if s := t.sources[name]; s != nil {
+func (c *Core) makeRoom(now time.Time, t *tab, drop drops) {
+	if drop.register != "" {
+		delete(t.registers, drop.register)
+		c.emit(Event{Kind: KindRegisterRemoved, Tab: t.name, Name: drop.register})
+	}
+	if s := t.sources[drop.source]; s != nil {
 		// The source has no more log window after this update.
 		c.addDiscarded(now, t, s)
-		delete(t.sources, name)
+		delete(t.sources, drop.source)
 	}
 }
 

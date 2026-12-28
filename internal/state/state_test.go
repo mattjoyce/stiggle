@@ -696,7 +696,6 @@ func TestSourceEviction(t *testing.T) {
 
 	now := at(3 * time.Millisecond)
 	before := f.core.Snapshot(now)
-	f.rejected(f.core.Put(now, "t", "more", Update{Source: "incoming", Input: SetText{}}))
 	f.rejected(f.core.Put(now, "t", "keep", Update{Source: "incoming", Input: TimerAction{Action: "bad"}}))
 	equal(t, "rejected updates leave the sources alone", f.core.Snapshot(now), before)
 
@@ -734,4 +733,39 @@ func TestSourceEvictionKeepsDiscardedLogCount(t *testing.T) {
 	f.take()
 	f.tick(time.Second)
 	equal(t, "no second warning", f.take(), []string{})
+}
+
+func TestFullTabMakesRoomForARegister(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	put := func(d time.Duration, register, source string) ([]Event, []string, error) {
+		return f.core.Put(at(d), "t", register, Update{Source: source, Input: SetText{}})
+	}
+	f.ok(put(0, "live", "live"))()
+	f.ok(put(1*time.Second, "killed", "killed"))()
+	f.ok(put(2*time.Second, "done", "done"))()
+	f.ok(f.core.End(at(2*time.Second), "t", "done"))()
+	for i := range MaxRegisters - 3 {
+		f.ok(put(3*time.Second, fmt.Sprintf("r%d", i), "live"))()
+	}
+	has := func(name string) bool {
+		return slices.ContainsFunc(f.tab("t").Registers, func(r Register) bool { return r.Name == name })
+	}
+
+	f.take()
+	f.ok(put(4*time.Second, "new1", "live"))()
+	if has("done") || !has("killed") || !has("live") {
+		t.Error("the register of the source that ended must go, and no other")
+	}
+	if events := f.take(); !slices.ContainsFunc(events, func(e string) bool { return strings.Contains(e, "done") }) {
+		t.Errorf("no event for the removal: %v", events)
+	}
+	f.rejected(put(5*time.Second, "new2", "live"))
+	week := abandoned + 2*time.Second
+	f.ok(put(week, "live", "live"))() // live is not silent.
+	f.ok(put(week, "new2", "live"))()
+	if has("killed") || !has("new2") {
+		t.Error("the register of a source that is silent for a week must go")
+	}
+	f.rejected(put(week, "new3", "live"))
 }

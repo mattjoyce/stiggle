@@ -231,9 +231,12 @@ func (p process) showTab() bool {
 	}
 	place, chosen, warnings := where.FindWithChoice(in)
 	p.warn(warnings...)
-	if chosen {
-		_, _ = fmt.Fprintf(p.stdout, "Tab %s is chosen for this directory.\n", place.Tab)
-	} else {
+	switch fromEnv, _ := p.lookupEnv("STIGGLE_TAB"); {
+	case strings.TrimSpace(fromEnv) != "":
+		_, _ = fmt.Fprintf(p.stdout, "Tab %s is chosen by STIGGLE_TAB.\n", place.Tab)
+	case chosen:
+		_, _ = fmt.Fprintf(p.stdout, "Tab %s is chosen for this directory by a .stiggle file.\n", place.Tab)
+	default:
 		_, _ = fmt.Fprintf(p.stdout, "No tab is chosen for this directory. Updates go to tab %s. To choose one: stiggle use <tab>\n", place.Tab)
 	}
 	return true
