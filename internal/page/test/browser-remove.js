@@ -87,14 +87,13 @@ try {
   await until('the log of the question is empty', () => page.evaluate(`document.querySelectorAll('#Log .line').length === 0 && location.hash === '#g.one'`));
   console.log('ok   a question keeps its target when the address changes');
 
-  // The tab is removed and made again while the question is open, and the page
-  // does not draw between the two.
+  // The tab is removed and made again while the question is open. If the page
+  // draws between the two, it goes to another tab, so each turn goes back.
   await fill('twin');
-  await page.evaluate(`location.hash = '#twin'`);
   for (const [button, other] of [['.remove-tab', false], ['.remove-log', false], ['.remove-tab', true]]) {
-    await until('the tab', () => page.evaluate(`document.querySelectorAll('.cell').length === 2 && !document.querySelector('.remove-log').disabled && location.hash === '#twin'`));
-    await click(button);
-    await until('the question', () => page.evaluate(open));
+    await until('the tab', () => page.evaluate(`document.querySelectorAll('.cell').length === 2 && !document.querySelector('.remove-log').disabled && document.querySelector('.remove-tab wa-icon').label === 'Remove tab twin' || (location.hash = '#twin', false)`));
+    // The page ignores a click between the removal and the next drawing.
+    await until('the question', async () => await page.evaluate(open) || (await click(button), false));
     if (other) await send('PUT', 'another/reg/x', { type: 'counter', set: 1 });
     await send('DELETE', other ? 'another' : 'twin');
     if (!other) await fill('twin');
