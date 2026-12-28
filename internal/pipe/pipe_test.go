@@ -267,7 +267,7 @@ func TestLogOrderAndBarriers(t *testing.T) {
 		status := update.Command{Verb: update.Status, Tab: first.Tab, Source: first.Source, State: "ok"}
 		remove := update.Command{Verb: update.Remove, Tab: first.Tab, Source: first.Source, Name: first.Name}
 		end := update.Command{Verb: update.End, Tab: first.Tab, Source: first.Source}
-		timer := update.Command{Verb: "timer", Tab: first.Tab, Source: first.Source, Name: "clock"}
+		timer := update.Command{Verb: update.Timer, Tab: first.Tab, Source: first.Source, Name: "clock", Action: "start"}
 		s := start(t, commandsByLine(first, second, next, otherNext, log1, log2, status, remove, end, timer), nil)
 		s.write(t, "0\n1\n")
 		synctest.Wait()
@@ -277,6 +277,52 @@ func TestLogOrderAndBarriers(t *testing.T) {
 		s.finish(t, false)
 		wantCommands(t, s.commands(), []update.Command{first, second, log1, log2, next, otherNext, status, next, remove, next, end, next, timer})
 	})
+}
+
+func TestWaitingClocksKeepTheirOrder(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	start := update.Command{Verb: update.Timer, Tab: "build", Source: "worker", Name: "clock", Action: "start"}
+	stop, reset := start, start
+	stop.Action, reset.Action = "stop", "reset"
+	countdown := update.Command{Verb: update.Countdown, Tab: start.Tab, Source: start.Source, Name: start.Name, Seconds: 90}
+	counter := counter("worker", 1, false)
+	commands := []update.Command{counter, start, stop, countdown, reset, countdown, start}
+	var p plan
+	for _, cmd := range commands {
+		p.add(cmd)
+	}
+	for i, want := range commands {
+		got, _, found := p.next(now, false)
+		if !found || got != want {
+			t.Fatalf("command %d is %+v, found %t, want %+v", i, got, found, want)
+		}
+	}
+	if p.size() != 0 {
+		t.Errorf("%d commands remain", p.size())
+	}
+}
+
+func TestClockRetry(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		command update.Command
+		notSent bool
+		sent    bool
+	}{
+		{update.Command{Verb: update.Countdown, Seconds: 90}, false, false},
+		{update.Command{Verb: update.Countdown, Seconds: 90}, true, true},
+		{update.Command{Verb: update.Countdown, Deadline: now}, false, true},
+		{update.Command{Verb: update.Timer, Action: "start"}, false, true},
+	} {
+		e := engine{current: tc.command, notSent: func(error) bool { return tc.notSent }}
+		e.finish(errors.New("unavailable"), now)
+		got, _, found := e.plan.next(now, false)
+		if found != tc.sent || found && got != tc.command {
+			t.Errorf("%+v, not sent %t: retry %+v (%t), want retry %t", tc.command, tc.notSent, got, found, tc.sent)
+		}
+	}
 }
 
 // A failure loses only the command that was on its way.

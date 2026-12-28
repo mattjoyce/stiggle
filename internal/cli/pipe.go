@@ -27,7 +27,7 @@ type pipeSetup struct {
 // setUpPipe gives nil if pipe cannot send, after a warning.
 func (p process) setUpPipe(args []string) *pipeSetup {
 	// The options of pipe are those of end: a tab and a source.
-	defaults, warnings, err := update.Parse(slices.Concat([]string{string(update.End)}, args))
+	defaults, warnings, err := update.Parse(p.now(), slices.Concat([]string{string(update.End)}, args))
 	p.warn(warnings...)
 	if err != nil {
 		p.warn("pipe reads commands from standard input. Its only options are --tab, --source and --strict, " +
@@ -117,7 +117,7 @@ func (p process) pipeLine(line string, place where.Place) (update.Command, error
 	if len(words) > 0 && words[0] == "stiggle" {
 		words = words[1:]
 	}
-	cmd, warnings, err := update.Parse(words)
+	cmd, warnings, err := update.Parse(p.now(), words)
 	p.warn(warnings...)
 	if err != nil {
 		return cmd, err

@@ -31,6 +31,7 @@ func compareWithModel(t *testing.T, seed uint64) {
 		commands[i] = randomCommand(r, i)
 	}
 	model, server := state.New(time.Minute), state.New(time.Minute)
+	modelTime, serverTime := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC), time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
 	var wantLog, gotLog []string
 	reader, writer := io.Pipe()
 	go func() {
@@ -48,12 +49,12 @@ func compareWithModel(t *testing.T, seed uint64) {
 	failed := Run(t.Context(), reader, Options{
 		Parse: func(line string) (update.Command, error) {
 			n, err := strconv.Atoi(line)
-			apply(model, commands[n], &wantLog)
+			apply(model, &modelTime, commands[n], &wantLog)
 			return commands[n], err
 		},
 		Send: func(_ context.Context, cmd update.Command) error {
 			time.Sleep(time.Duration(delays.IntN(slowest)) * time.Millisecond)
-			apply(server, cmd, &gotLog)
+			apply(server, &serverTime, cmd, &gotLog)
 			return nil
 		},
 		NotSent: func(error) bool { return false },
@@ -70,25 +71,37 @@ func randomCommand(r *rand.Rand, line int) update.Command {
 		Tab: pick("a", "A", "b"), Name: pick("x", "X", "y", "z"), Source: pick("one", "two"),
 		Value: float64(r.IntN(9) - 2), Text: strconv.Itoa(line), State: pick("running", "ok", "error"),
 	}
-	cmd.Verb = []update.Verb{
+	verbs := []update.Verb{
 		update.Counter, update.Counter, update.Counter, update.Counter, update.Progress, update.Progress,
-		update.Text, update.Log, update.Status, update.Remove, update.End,
-	}[r.IntN(11)]
+		update.Text, update.Log, update.Status, update.Remove, update.End, update.Timer, update.Countdown,
+	}
+	cmd.Verb = verbs[r.IntN(len(verbs))]
 	cmd.Set = cmd.Verb == update.Counter && r.IntN(5) == 0
+	switch cmd.Verb {
+	case update.Timer:
+		cmd.Action = pick("start", "stop", "reset")
+	case update.Countdown:
+		cmd.Seconds = float64(1 + r.IntN(60))
+	}
 	return cmd
 }
 
-func apply(core *state.Core, cmd update.Command, log *[]string) {
+func apply(core *state.Core, now *time.Time, cmd update.Command, log *[]string) {
+	// Advance the state clock only on the commands that use it in their
+	// values, so neither the send delays nor combined values change it.
+	if cmd.Verb == update.Timer || cmd.Verb == update.Countdown {
+		*now = now.Add(time.Second)
+	}
 	var in state.Input
 	switch cmd.Verb {
 	case update.Log:
 		*log = append(*log, cmd.Text)
 		return
 	case update.End:
-		_, _, _ = core.End(time.Now(), cmd.Tab, cmd.Source)
+		_, _, _ = core.End(*now, cmd.Tab, cmd.Source)
 		return
 	case update.Remove:
-		_, _, _ = core.RemoveRegister(time.Now(), cmd.Tab, cmd.Name, state.Seen{})
+		_, _, _ = core.RemoveRegister(*now, cmd.Tab, cmd.Name, state.Seen{})
 		return
 	case update.Progress:
 		in = state.SetProgress{Value: cmd.Value, Total: cmd.Total}
@@ -96,13 +109,17 @@ func apply(core *state.Core, cmd update.Command, log *[]string) {
 		in = state.SetText{Value: cmd.Text}
 	case update.Status:
 		in = state.SetStatus{State: cmd.State, Text: cmd.Text}
+	case update.Timer:
+		in = state.TimerAction{Action: cmd.Action}
+	case update.Countdown:
+		in = state.SetCountdown{Seconds: &cmd.Seconds}
 	default:
 		in = state.IncCounter{By: &cmd.Value}
 		if cmd.Set {
 			in = state.SetCounter{Value: cmd.Value}
 		}
 	}
-	_, _, _ = core.Put(time.Now(), cmd.Tab, cmd.Name, state.Update{Source: cmd.Source, Input: in})
+	_, _, _ = core.Put(*now, cmd.Tab, cmd.Name, state.Update{Source: cmd.Source, Input: in})
 }
 
 // values maps each register to its type and value. fmt sorts the keys.

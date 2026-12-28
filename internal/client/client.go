@@ -103,7 +103,7 @@ func (c *Client) Send(ctx context.Context, cmd update.Command) ([]string, error)
 		method, path = http.MethodPost, append(path, "log")
 	case update.End:
 		method, path = http.MethodPost, append(path, "end")
-	case update.Progress, update.Counter, update.Status, update.Text, update.Remove:
+	case update.Progress, update.Counter, update.Status, update.Timer, update.Countdown, update.Text, update.Remove:
 		register, more, err := name.Register(cmd.Name)
 		if err != nil {
 			return nil, err
@@ -188,6 +188,14 @@ func addFields(fields map[string]any, cmd update.Command) {
 	case update.Status:
 		fields["state"] = cmd.State
 		text("text", cmd.Text)
+	case update.Timer:
+		fields["action"] = cmd.Action
+	case update.Countdown:
+		if cmd.Seconds > 0 {
+			fields["seconds"] = cmd.Seconds
+		} else {
+			fields["deadline"] = cmd.Deadline
+		}
 	case update.Text:
 		fields["value"] = cmd.Text
 	}

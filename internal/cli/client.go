@@ -108,7 +108,7 @@ func (p process) find(tab, source string) (where.Place, []string) {
 
 // update sends one update. It gives false on a failure.
 func (p process) update(args []string) bool {
-	cmd, warnings, err := update.Parse(args)
+	cmd, warnings, err := update.Parse(p.now(), args)
 	p.warn(warnings...)
 	if err != nil {
 		p.warn(err.Error())

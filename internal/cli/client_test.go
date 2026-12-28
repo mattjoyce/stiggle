@@ -92,7 +92,8 @@ func TestMistakes(t *testing.T) {
 		{"unknown", "unknown command"},
 		{"status build maybe", "blocked"}, // The server gives the states.
 		{"progress files many", "progress files 40/200"},
-		{"timer build start", "not built"},
+		{"timer build toggle", "start, stop or reset"},
+		{"countdown build -5m", "positive duration"},
 	} {
 		args := strings.Fields(tc.name)
 		if code, out := w.run("", args...); code != 0 || !strings.Contains(out, tc.message) {
@@ -109,6 +110,44 @@ func TestMistakes(t *testing.T) {
 	if code, _ := w.run("", "unknown", "--", "--strict"); code != 0 {
 		t.Error("--strict in the text of a writer has an effect")
 	}
+}
+
+func TestClockCommands(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.ok("--tab", "build", "timer", "elapsed", "start", "--source", "bot", "--size", "small")
+	tab := w.tab("build")
+	timer := tab.Registers[0]
+	if timer.Value != (state.Timer{Running: true, Started: timer.Updated}) || timer.Source != "bot" || timer.Size != "small" {
+		t.Errorf("first start: %+v", timer)
+	}
+	if code, out := w.run("", "countdown", "due", "90s", "--tab", "build", "--source", "bot", "--size", "wide",
+		"--every", "1s", "--level", "warn", "--strict"); code != 0 || !strings.Contains(out, "--every") ||
+		!strings.Contains(out, "--level") {
+		t.Errorf("countdown options: %d, %q", code, out)
+	}
+	reg := w.tab("build").Registers[1]
+	deadline := reg.Value.(state.Countdown).Deadline
+	if !deadline.Truncate(time.Millisecond).Equal(reg.Updated.Add(90*time.Second)) || reg.Size != "wide" || reg.Source != "bot" {
+		t.Errorf("duration was not counted from server receipt: %+v", reg)
+	}
+	input := "timer elapsed stop\ntimer elapsed reset\ntimer elapsed start\ncountdown appointment 14:30 --size large\n"
+	if code, out := w.run(input, "pipe", "--tab=build", "--source=bot", "--strict"); code != 0 || out != "" {
+		t.Errorf("pipe: %d, %q", code, out)
+	}
+	tab = w.tab("build")
+	if got := tab.Registers[0]; !got.Value.(state.Timer).Running || got.Value.(state.Timer).ElapsedMS != 0 {
+		t.Errorf("pipe timer: %+v", got)
+	}
+	want := state.Countdown{Deadline: time.Date(2026, 1, 2, 14, 30, 0, 0, time.UTC)}
+	if got := tab.Registers[2]; got.Value != want || got.Source != "bot" || got.Size != "large" {
+		t.Errorf("pipe countdown: %+v, want %+v", got, want)
+	}
+	// A malformed command must let pipe read and send what follows it.
+	if code, out := w.run("countdown bad NaN\ncountdown done 5m\n", "pipe"); code != 0 || !strings.Contains(out, "positive duration") {
+		t.Errorf("pipe with bad input: %d, %q", code, out)
+	}
+	w.value("my-project", "done")
 }
 
 func TestEvery(t *testing.T) {

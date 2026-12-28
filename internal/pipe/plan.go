@@ -68,9 +68,8 @@ func isValue(cmd update.Command) bool {
 	return cmd.Verb == update.Progress || cmd.Verb == update.Counter || cmd.Verb == update.Text
 }
 
-// adds is true for a command that gives a different result if it is sent twice.
-func adds(cmd update.Command) bool {
-	return cmd.Verb == update.Log || cmd.Verb == update.Counter && !cmd.Set
+func increments(cmd update.Command) bool {
+	return cmd.Verb == update.Counter && !cmd.Set
 }
 
 func (p *plan) add(cmd update.Command) {
@@ -135,6 +134,11 @@ func (p *plan) keepLimits() {
 // dropReplaced removes the waiting event that the new one makes unnecessary, for
 // example an old status of the same register.
 func (p *plan) dropReplaced(event waiting) {
+	switch event.command.Verb {
+	case update.Status, update.Remove, update.End:
+	default:
+		return
+	}
 	for i := len(p.steps) - 1; i > 0; i-- {
 		if old := p.steps[i-1].event; old.register == event.register && old.command.Verb == event.command.Verb {
 			p.dropEvent(i - 1)
@@ -179,7 +183,7 @@ func (p *plan) dropAllLogs() {
 // register. The register keeps its place, so that a busy one also gets a turn.
 func (p *plan) combine(s *step, v waiting) {
 	place := -1
-	if adds(v.command) {
+	if increments(v.command) {
 		last := -1
 		for i, old := range s.values {
 			if old.register == v.register {
@@ -190,7 +194,7 @@ func (p *plan) combine(s *step, v waiting) {
 			// The sequence of additions has no effect on the result, so an old
 			// one can move to the last place. The page shows the source of the
 			// last command, and that must be the source of this one.
-			if old.register != v.register || i != last && !adds(old.command) {
+			if old.register != v.register || i != last && !increments(old.command) {
 				continue
 			}
 			if sum, ok := increase(old.command, v.command); ok {

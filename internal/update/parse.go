@@ -13,13 +13,15 @@ import (
 const maxQuoted = 40
 
 var examples = map[Verb]string{
-	Progress: "stiggle progress files 40/200",
-	Counter:  "stiggle counter errors inc 1",
-	Status:   "stiggle status state running",
-	Text:     `stiggle text note "Waiting for data"`,
-	Log:      `stiggle log "Parsed batch 4"`,
-	End:      "stiggle end",
-	Remove:   "stiggle rm files",
+	Progress:  "stiggle progress files 40/200",
+	Counter:   "stiggle counter errors inc 1",
+	Status:    "stiggle status state running",
+	Timer:     "stiggle timer build start",
+	Countdown: "stiggle countdown review 90s",
+	Text:      `stiggle text note "Waiting for data"`,
+	Log:       `stiggle log "Parsed batch 4"`,
+	End:       "stiggle end",
+	Remove:    "stiggle rm files",
 }
 
 // Parse reads one client command, without the word stiggle. The strings are
@@ -32,7 +34,7 @@ var examples = map[Verb]string{
 //
 // Strict is correct also when there is an error, because the caller needs it for
 // the exit code.
-func Parse(args []string) (Command, []string, error) {
+func Parse(now time.Time, args []string) (Command, []string, error) {
 	var cmd Command
 	var words []string
 	plain := -1 // The number of words before --.
@@ -68,7 +70,7 @@ func Parse(args []string) (Command, []string, error) {
 	}
 
 	cmd.Verb = Verb(words[0])
-	warnings, err := cmd.arguments(words[1:], plain-1)
+	warnings, err := cmd.arguments(now, words[1:], plain-1)
 	if err != nil {
 		if example := examples[cmd.Verb]; example != "" {
 			err = fmt.Errorf("%s: %w. Example: %s", cmd.Verb, err, example)
@@ -81,9 +83,9 @@ func Parse(args []string) (Command, []string, error) {
 
 // arguments reads the words after the verb. The first plain words came before
 // --, so they can be an option with an error.
-func (c *Command) arguments(words []string, plain int) ([]string, error) {
+func (c *Command) arguments(now time.Time, words []string, plain int) ([]string, error) {
 	switch c.Verb {
-	case Progress, Counter, Status, Text, Remove:
+	case Progress, Counter, Status, Timer, Countdown, Text, Remove:
 		if len(words) == 0 {
 			return nil, errors.New("the name is missing")
 		}
@@ -92,10 +94,8 @@ func (c *Command) arguments(words []string, plain int) ([]string, error) {
 		}
 		c.Name, words, plain = words[0], words[1:], plain-1
 	case Log, End:
-	case "timer", "countdown":
-		return nil, fmt.Errorf("%s is not built yet (rung R5). Use status or text now. Example: %s", c.Verb, examples[Status])
 	default:
-		return nil, fmt.Errorf("unknown command %s. Use progress, counter, status, text, log, end or rm. Example: %s",
+		return nil, fmt.Errorf("unknown command %s. Use progress, counter, status, timer, countdown, text, log, end or rm. Example: %s",
 			quoted(string(c.Verb)), examples[Progress])
 	}
 
@@ -110,6 +110,10 @@ func (c *Command) arguments(words []string, plain int) ([]string, error) {
 		}
 		c.State = words[0]
 		return c.text(words[1:], plain-1), nil
+	case Timer:
+		return nil, c.timer(words)
+	case Countdown:
+		return nil, c.countdown(now, words)
 	case Text, Log:
 		if len(words) == 0 {
 			return nil, errors.New("the text is missing")

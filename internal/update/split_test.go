@@ -83,7 +83,7 @@ func FuzzSplitAndParse(f *testing.F) {
 		if err != nil {
 			checkMessage(t, err.Error())
 		}
-		cmd, warnings, err := Parse(words)
+		cmd, warnings, err := Parse(time.Time{}, words)
 		if err != nil {
 			checkMessage(t, err.Error())
 		} else if examples[cmd.Verb] == "" || cmd.Value-cmd.Value != 0 || (cmd.Total != nil && *cmd.Total-*cmd.Total != 0) {
@@ -99,7 +99,7 @@ func FuzzSplitAndParse(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd, warnings, err = Parse(words)
+		cmd, warnings, err = Parse(time.Time{}, words)
 		if cmd.Text != text || err != nil || warnings != nil {
 			t.Errorf("text %q arrived as %q, %q, %v", text, cmd.Text, warnings, err)
 		}

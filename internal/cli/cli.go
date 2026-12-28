@@ -23,6 +23,8 @@ const usage = `Usage:
   stiggle counter   <name> inc [<n>]
   stiggle counter   <name> set <n>
   stiggle status    <name> <state> [<text>]
+  stiggle timer     <name> start|stop|reset
+  stiggle countdown <name> <duration or time>
   stiggle text      <name> <value>
   stiggle log       <text>
   stiggle end
@@ -34,6 +36,8 @@ const usage = `Usage:
   stiggle version
 
 States: idle, running, ok, warn, error, blocked.
+Countdowns: a positive duration (90s, 5m, 1h30m), an RFC 3339 time,
+or the next local clock time (14:30).
 
 Options for the update commands:
   --tab <tab>         default: STIGGLE_TAB, a .stiggle file, the directory name

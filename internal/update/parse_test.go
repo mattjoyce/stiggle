@@ -27,6 +27,14 @@ func TestParse(t *testing.T) {
 		{[]string{"status", "state", "running"}, Command{Verb: Status, Name: "state", State: "running"}},
 		{[]string{"status", "state", "Odd", "two", "words"}, Command{Verb: Status, Name: "state", State: "Odd", Text: "two words"}},
 		{[]string{"status", "state", "ok", "-", "done"}, Command{Verb: Status, Name: "state", State: "ok", Text: "- done"}},
+		{[]string{"--tab", "a", "timer", "build", "START", "--source=bot", "--size", "small", "--strict"},
+			Command{Verb: Timer, Name: "build", Action: "START", Tab: "a", Source: "bot", Size: "small", Strict: true}},
+		{[]string{"countdown", "build", "90s"}, Command{Verb: Countdown, Name: "build", Seconds: 90}},
+		{[]string{"countdown", "build", "5m"}, Command{Verb: Countdown, Name: "build", Seconds: 300}},
+		{[]string{"countdown", "build", "1h30m"}, Command{Verb: Countdown, Name: "build", Seconds: 5400}},
+		{[]string{"countdown", "build", "1ns"}, Command{Verb: Countdown, Name: "build", Seconds: 1e-9}},
+		{[]string{"countdown", "build", "2027-01-01T14:30:00+02:00"}, Command{Verb: Countdown, Name: "build",
+			Deadline: time.Date(2027, 1, 1, 12, 30, 0, 0, time.UTC)}},
 		{[]string{"text", "note", ""}, Command{Verb: Text, Name: "note"}},
 		{[]string{"text", "note", "-5"}, Command{Verb: Text, Name: "note", Text: "-5"}},
 		{[]string{"log", "-5", "degrees"}, Command{Verb: Log, Text: "-5 degrees"}},
@@ -46,9 +54,36 @@ func TestParse(t *testing.T) {
 			Command{Verb: Counter, Name: "f", Value: 2, Set: true, Every: time.Minute}},
 		{[]string{"end", "--source", "-x", "--source", "y"}, Command{Verb: End, Source: "y"}},
 	} {
-		got, warnings, err := Parse(tc.args)
+		got, warnings, err := Parse(time.Time{}, tc.args)
 		if err != nil || warnings != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("Parse(%q) = %+v, %q, %v, want %+v", tc.args, got, warnings, err, tc.want)
+		}
+	}
+}
+
+func TestCountdownLocalTime(t *testing.T) {
+	t.Parallel()
+	local, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ now, clock, want string }{
+		{"2026-06-01T14:00:00-04:00", "14:30", "2026-06-01T18:30:00Z"},
+		{"2026-06-01T14:30:00-04:00", "14:30", "2026-06-02T18:30:00Z"},
+		{"2026-06-01T23:00:00-04:00", "14:30", "2026-06-02T18:30:00Z"},
+		{"2026-03-08T01:00:00-05:00", "02:30", "2026-03-09T06:30:00Z"},
+		{"2026-11-01T00:45:00-04:00", "01:30", "2026-11-01T05:30:00Z"},
+		{"2026-11-01T01:45:00-04:00", "01:30", "2026-11-01T06:30:00Z"},
+		{"2040-12-31T12:00:00-05:00", "14:30", "2040-12-31T19:30:00Z"},
+		{"2040-12-31T23:00:00-05:00", "14:30", "2041-01-01T19:30:00Z"},
+	} {
+		now, err := time.Parse(time.RFC3339, tc.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd, warnings, err := Parse(now.In(local), []string{"countdown", "build", tc.clock})
+		if err != nil || len(warnings) != 0 || cmd.Seconds != 0 || cmd.Deadline.Format(time.RFC3339) != tc.want {
+			t.Errorf("at %s, %s: got %+v, %q, %v, want %s", tc.now, tc.clock, cmd, warnings, err, tc.want)
 		}
 	}
 }
@@ -70,7 +105,7 @@ func TestParseWarnings(t *testing.T) {
 		{"progress f 1 --size", "--size", Command{Verb: Progress, Name: "f", Value: 1}},
 		{"log --level --strict a", "--level", Command{Verb: Log, Text: "a", Strict: true}},
 	} {
-		got, warnings, err := Parse(strings.Fields(tc.line))
+		got, warnings, err := Parse(time.Time{}, strings.Fields(tc.line))
 		if err != nil || len(warnings) != 1 || !strings.Contains(warnings[0], tc.warning) || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("Parse(%q) = %+v, %q, %v", tc.line, got, warnings, err)
 		}
@@ -79,7 +114,7 @@ func TestParseWarnings(t *testing.T) {
 
 func TestTextIsNotACommand(t *testing.T) {
 	t.Parallel()
-	if cmd, _, err := Parse([]string{"--strict", "--", "rm", "files"}); err == nil || !cmd.Strict {
+	if cmd, _, err := Parse(time.Time{}, []string{"--strict", "--", "rm", "files"}); err == nil || !cmd.Strict {
 		t.Errorf("= %+v, %v, want an error", cmd, err)
 	}
 }
@@ -88,7 +123,7 @@ func TestTextIsNotACommand(t *testing.T) {
 func TestBlankTarget(t *testing.T) {
 	t.Parallel()
 	for _, option := range []string{"--tab", "--source"} {
-		if cmd, _, err := Parse([]string{"rm", "files", option, "  "}); err == nil {
+		if cmd, _, err := Parse(time.Time{}, []string{"rm", "files", option, "  "}); err == nil {
 			t.Errorf("%s with a blank = %+v, want an error", option, cmd)
 		}
 	}
@@ -101,8 +136,6 @@ func TestParseErrors(t *testing.T) {
 		"--strict":                    "no command",
 		"walk x":                      "unknown command",
 		"--verbose log x":             "unknown command",
-		"timer t start":               "not built yet",
-		"countdown c 5m":              "not built yet",
 		"progress":                    "name is missing",
 		"progress files":              "value is missing",
 		"progress files x":            "not a number",
@@ -132,14 +165,36 @@ func TestParseErrors(t *testing.T) {
 		"log a --tab --source x":      "no value",
 		"end --source=":               "no value",
 	} {
-		cmd, _, err := Parse(append(strings.Fields(line), "--strict"))
+		cmd, _, err := Parse(time.Time{}, append(strings.Fields(line), "--strict"))
 		if strings.HasSuffix(line, "--") {
-			_, _, err = Parse(strings.Fields(line))
+			_, _, err = Parse(time.Time{}, strings.Fields(line))
 		} else if !cmd.Strict {
 			t.Errorf("Parse(%q) lost --strict", line)
 		}
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Example: stiggle ") {
 			t.Errorf("Parse(%q) error = %v, want %q and an example", line, err, want)
+		}
+	}
+}
+
+func TestParseClockErrors(t *testing.T) {
+	t.Parallel()
+	for line, want := range map[string]string{
+		"timer t go":                            "start, stop or reset",
+		"timer t":                               "start, stop or reset",
+		"timer t start --unknown":               "unknown option",
+		"countdown c":                           "send a positive duration",
+		"countdown c 0s":                        "send a positive duration",
+		"countdown c -5m":                       "send a positive duration",
+		"countdown c NaN":                       "send a positive duration",
+		"countdown c 1e999s":                    "send a positive duration",
+		"countdown c 2562047h47m16.854775808s":  "send a positive duration",
+		"countdown c 24:30":                     "send a positive duration",
+		"countdown c 9999-12-31T23:59:59-01:00": "four-digit UTC year",
+	} {
+		cmd, _, err := Parse(time.Time{}, append(strings.Fields(line), "--strict"))
+		if !cmd.Strict || err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "Example: stiggle ") {
+			t.Errorf("Parse(%q) = %+v, %v, want %q and an example", line, cmd, err, want)
 		}
 	}
 }
@@ -151,7 +206,7 @@ func TestMessagesAreShortAndClean(t *testing.T) {
 		{bad}, {"rm", bad}, {"rm", "a", bad}, {"progress", "a", bad}, {"counter", "a", bad},
 		{"log", bad}, {"progress", "a", "1", "--every", bad},
 	} {
-		_, warnings, err := Parse(args)
+		_, warnings, err := Parse(time.Time{}, args)
 		if err != nil {
 			warnings = append(warnings, err.Error())
 		}

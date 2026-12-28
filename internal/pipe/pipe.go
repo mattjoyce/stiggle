@@ -140,7 +140,9 @@ func (e *engine) finish(err error, now time.Time) {
 	if e.firstFailure == nil {
 		e.firstFailure = err
 	}
-	if adds(e.current) && !e.notSent(err) {
+	cmd := e.current
+	repeats := increments(cmd) || cmd.Verb == update.Log || cmd.Verb == update.Countdown && cmd.Seconds > 0
+	if repeats && !e.notSent(err) {
 		e.lost++
 		return
 	}
