@@ -39,14 +39,12 @@ const shortTime = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 6
 const clean = (page) => assert.deepEqual(page.problems, []);
 const waitFor = (page, name, state) => until(`${name} is ${state}`, async () => (await onPage(page, name))?.[1] === state);
 
-async function show(tab, { offset, rewrite } = {}) {
+async function show(tab, { offset, script, rewrite } = {}) {
+  if (offset) script = `const actualNow = Date.now; Date.now = () => actualNow() + ${offset};`;
   const url = `${base}/#${tab}`;
-  const page = await browser.open(offset ? 'about:blank' : url, { rewrite });
-  if (offset) {
-    await page.call('Page.addScriptToEvaluateOnNewDocument', { source: `
-      const actualNow = Date.now;
-      Date.now = () => actualNow() + ${offset};
-    ` });
+  const page = await browser.open(script ? 'about:blank' : url, { rewrite });
+  if (script) {
+    await page.call('Page.addScriptToEvaluateOnNewDocument', { source: script });
     await page.call('Page.navigate', { url });
   }
   await until('the page shows values', () => page.evaluate(
@@ -130,7 +128,8 @@ async function stale() {
   const tab = (await snapshot()).tabs.find(({ name }) => name === 'quiet');
   const cutoff = Date.parse(tab.sources[0].last_seen) + STALE;
   const elapsed = Math.floor((cutoff - Date.parse(tab.registers[0].value.started)) / 1000);
-  const page = await show('quiet');
+  // Without the drawing of each second, only the clocks cause a drawing.
+  const page = await show('quiet', { script: 'window.setInterval = () => 0;' });
   await waitFor(page, 'deadline', 'left');
   assert.equal((await onPage(page, 'build'))[1], 'running');
   await page.evaluate(`(() => {
