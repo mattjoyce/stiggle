@@ -10,6 +10,7 @@
 //
 // Nothing here is a live region: a screen reader can read the cells, but it
 // does not hear each update.
+import { clockDisplay, readClock } from './clock.js';
 import { element, keyed, setText } from './dom.js';
 import { pace, secondsLeft } from './pace.js';
 import { knownUntil, staleSources } from './stale.js';
@@ -30,13 +31,26 @@ const icons = new Map([
 // also each second when nothing changed, so that a rate or an age can change.
 // Refer to page.js for the view. remove(tab, register) is called with two names
 // when the user removes a register.
-export function createWidgets(pane, remove) {
+export function createWidgets(pane, remove, serverNow) {
   const grid = element('div', 'grid');
   grid.setAttribute('role', 'list');
   pane.append(grid);
 
   let view;
   let stale; // The sources with stale registers.
+  let clocks;
+  let tick;
+  // Use the next second of the clocks in this tab. A fixed interval can draw
+  // on either side of that second, and show the same value two times.
+  function drawClocks(now) {
+    clearTimeout(tick);
+    let next = Infinity;
+    for (const draw of clocks) next = Math.min(next, draw(now));
+    if (Number.isFinite(next)) {
+      tick = setTimeout(() => drawClocks(serverNow()), Math.ceil(next - serverNow()));
+    }
+  }
+
   const made = new WeakMap(); // The parts of each cell.
   const cells = keyed(grid, {
     // The tab is in the key, so that no cell goes from one tab to the next. A
@@ -59,12 +73,12 @@ export function createWidgets(pane, remove) {
       cell.append(card, cross);
       const tab = view.tab.name;
       cross.addEventListener('click', () => remove(tab, register.name));
-      const { texts, draw } = kinds[kind(register)](card, cell);
-      made.set(cell, { head, name, source, age, texts: [name, source, ...texts], draw });
+      const { texts, draw, clock } = kinds[kind(register)](card, cell);
+      made.set(cell, { head, name, source, age, texts: [name, source, ...texts], draw, clock });
       return cell;
     },
     update: (cell, register) => {
-      const { head, name, source, age, draw } = made.get(cell);
+      const { head, name, source, age, draw, clock } = made.get(cell);
       setText(name, register.name);
       setText(source, register.source);
       const isStale = stale.has(register.source);
@@ -75,7 +89,14 @@ export function createWidgets(pane, remove) {
       } else {
         age.remove();
       }
-      draw(register, view, isStale);
+      if (clock) {
+        const value = readClock(register);
+        const since = view.since;
+        const staleAt = stale.get(register.source);
+        clocks.push((now) => clock(value, { now, since }, staleAt));
+      } else {
+        draw(register, view, isStale);
+      }
     },
   });
 
@@ -90,7 +111,9 @@ export function createWidgets(pane, remove) {
     update(next) {
       view = next;
       stale = view.tab && staleSources(view, view.tab);
+      clocks = [];
       cells(view.tab?.registers ?? []);
+      drawClocks(view.now);
       // Measure after all changes, so that the browser makes one layout. The
       // open cell shows all of its text, so it stays as it is.
       for (const cell of grid.children) {
@@ -112,6 +135,7 @@ function kind({ type, value }) {
   if (type === 'progress' && isNumber(value?.value) && isNumber(value.total)) return 'progress';
   if (type === 'counter' && isNumber(value?.value)) return 'counter';
   if (type === 'status' && typeof value?.state === 'string') return 'status';
+  if (readClock({ type, value })) return type;
   return 'text';
 }
 
@@ -183,6 +207,9 @@ const kinds = {
     return { texts: [state, note], draw };
   },
 
+  timer: makeClock,
+  countdown: makeClock,
+
   text(card) {
     const value = element('div', 'value');
     card.append(value);
@@ -214,6 +241,22 @@ function trendLine() {
     line.setAttribute('points', trendPoints(register.samples, 100, 20).join(' '));
   };
   return { svg, draw };
+}
+
+function makeClock(card, cell) {
+  const main = element('div', 'main clock');
+  const value = element('span', 'value');
+  const label = element('div', 'foot');
+  main.append(value);
+  card.append(main, label);
+  const clock = (data, view, staleAt) => {
+    const { text, state, next } = clockDisplay(data, view, staleAt);
+    if (value.textContent !== text) setSized(value, text, 8, 13);
+    setText(label, state);
+    if (cell.dataset.clock !== state) cell.dataset.clock = state;
+    return next;
+  };
+  return { texts: [value, label], clock };
 }
 
 // setSized gives longer text a smaller size. Refer to widgets.css.

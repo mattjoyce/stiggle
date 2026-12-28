@@ -42,7 +42,10 @@ const connection = byId('Connection');
 createSplit(byId('Split'), byId('Tools'));
 const removal = createRemoval(byId('Tools'));
 const parts = [
-  createTabs(byId('Strip')), createWidgets(byId('Registers'), removal.register), createLog(byId('Log')), removal,
+  createTabs(byId('Strip')),
+  createWidgets(byId('Registers'), removal.register, () => feed.now()),
+  createLog(byId('Log')),
+  removal,
 ];
 
 let shown = null; // The name of the tab.

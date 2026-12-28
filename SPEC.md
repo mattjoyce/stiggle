@@ -132,7 +132,7 @@ Countdown rules:
 6. A subsequent register update or log line from that source in that tab removes the end condition.
 7. The registers of a source are stale when the source is silent, has not sent the end message, and has no `status` register in state `blocked`.
 8. The page shows a stale register with decreased brightness and with the age of its last update.
-9. A timer of a stale register does not continue to count on the page.
+9. A running timer of a stale register shows the elapsed time at the end of the stale time. An end message does not stop a timer.
 10. An end message from a source that is not in the tab changes nothing. The server puts a warning in the reply.
 11. The server rejects an end message in which the source is present but is not text. It must not end the work of a different writer.
 12. A source is silent from the end of the stale time. The page calculates this with the server clock. The server sends no event for it.
@@ -389,7 +389,7 @@ stiggle end
 | `countdown` | Remaining time as a clock display. |
 | `text` | Value. |
 
-The clock display is one small custom element. The library does not have one.
+The page uses one small clock display in plain HTML for timers and countdowns.
 
 1. A rate shows only when there are sufficient updates to calculate it. An estimated time shows only with a rate, a total and a state that is not at its end. A stale register shows neither.
 2. A text that is too long is cut in its cell. The full text shows when the cell has the focus.
@@ -398,6 +398,11 @@ The clock display is one small custom element. The library does not have one.
 5. If there are no samples at 2 different times, the widget shows no line. The area of the line stays, thus no other part moves when the line appears.
 6. In a `progress` widget, the line is between the percentage and the estimated time. It uses only the width that they do not use, thus in a narrow cell it can be very short. In a `counter` widget, the line is below the number.
 7. A screen reader does not get the line, because the value is already text.
+8. A clock uses the server time. The page changes the display at each second of the count without an event from the server. The clock shows minutes and seconds. It adds hours and days for longer times.
+9. A timer shows full seconds that elapsed. It shows its condition in text: `running`, `stopped` or `held`. A running timer is held when its register is stale or when the page has no connection.
+10. A countdown rounds up the seconds left. At the deadline it shows `overdue` and then shows the full seconds since the deadline. A stale mark does not change the deadline or stop the countdown.
+11. When the page loses its connection, each clock keeps the value at the time of the loss. A timer that was already held keeps its earlier value. The page cannot know if a writer changed the value.
+12. A clock value that the page cannot read shows as text. A screen reader can read the clock, but the page does not tell it about each change.
 
 ### 10.4 Register sizes (rung R6)
 

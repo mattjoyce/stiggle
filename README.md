@@ -4,7 +4,7 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status:** rungs R0 to R4 of the [ladder](#the-ladder) below are built. The server and client also support timers and countdowns. The page displays them as text until the R5 widgets are built.
+> **Status:** rungs R0 to R4 of the [ladder](#the-ladder) below are built. The server, client and page also support timers and countdowns.
 
 ## Install
 

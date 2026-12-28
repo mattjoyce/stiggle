@@ -108,6 +108,24 @@
     flex: none;
   }
 
+  .clock {
+    display: block;
+    container-type: inline-size;
+  }
+  .clock .value {
+    display: block;
+    font-size: min(25px, 18cqw);
+  }
+  .clock .value[data-size="medium"] {
+    font-size: min(21px, 12cqw);
+  }
+  .clock .value[data-size="small"] {
+    font-size: min(17px, 8cqw);
+  }
+  [data-clock="running"] .clock { color: var(--st-running); }
+  [data-clock="stopped"] .clock { color: var(--st-idle); }
+  [data-clock="overdue"] .clock { color: var(--st-warn); }
+
   /* The state is readable by its colour, its icon and its name. */
   .status .main {
     justify-content: start;
