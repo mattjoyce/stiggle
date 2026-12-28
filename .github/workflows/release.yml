@@ -127,11 +127,14 @@ jobs:
           sha256sum --check checksums.txt
           # A tag with a hyphen, such as v0.4.0-rc.1, is a test of the release.
           case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          # This job can run again after a fault in the next step. Then the release
+          # is there, and that step tells if it has these files.
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = false ]; then exit 0; fi
           gh release create "$GITHUB_REF_NAME" --verify-tag "$kind" --generate-notes ./*.tar.gz ./*.zip checksums.txt
       - name: Check the addresses of the files
         run: |
           mkdir published && cd published
           for file in ../*.tar.gz ../*.zip ../checksums.txt; do
             curl -fsSLO --retry 5 --retry-all-errors "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$(basename "$file")"
+            cmp "$file" "$(basename "$file")"
           done
-          sha256sum --check checksums.txt
