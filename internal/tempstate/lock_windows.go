@@ -2,14 +2,11 @@
 
 package tempstate
 
-import (
-	"os"
-	"syscall"
-)
+import "syscall"
 
 // tryLock gives nil if a different process has the lock. A file that is open
 // with no share mode cannot be opened again.
-func tryLock(path string) *os.File {
+func tryLock(path string) (unlock func()) {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return nil
@@ -19,5 +16,5 @@ func tryLock(path string) *os.File {
 	if err != nil {
 		return nil
 	}
-	return os.NewFile(uintptr(handle), path)
+	return func() { _ = syscall.CloseHandle(handle) }
 }
