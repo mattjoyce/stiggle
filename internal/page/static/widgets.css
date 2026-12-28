@@ -1,5 +1,6 @@
-/* One scroll pane can contain several sets of four rows. Each set is as
-   tall as the scroll pane, with room kept for the contents of a small cell. */
+/* One grid can contain several sets of four rows. The lowest cell keeps the
+   room that its contents need. In the tab view, each set is also as tall as the
+   scroll pane. group.css has the height for the group view. */
 .register-viewport {
   box-sizing: border-box;
   block-size: 100%;
@@ -11,7 +12,15 @@
   /* A quarter of 23rem is readable on a phone. A narrower division scrolls. */
   min-inline-size: 23rem;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: repeat(var(--register-rows, 4), max(120px, 25cqh));
+  --least-row: calc(120px / var(--least-rows, 1));
+  grid-template-rows: repeat(calc(4 * var(--register-sets, 1)), max(var(--least-row), 25cqh));
+
+  &:empty::before {
+    content: 'No registers';
+    grid-column: 1 / -1;
+    padding: 4px 8px;
+    color: var(--st-quiet);
+  }
 
   .cell {
     position: relative;

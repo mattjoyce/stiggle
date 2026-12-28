@@ -82,7 +82,7 @@ export function createRemoval(tools) {
     register(tabName, name) {
       if (!ready) return;
       const target = `${address(tabName)}/reg/${encodeURIComponent(name)}${saw()}`;
-      if (touch.matches) ask(`Remove ${name}?`, 'You cannot undo it. The next update makes it again.', target, tabName);
+      if (touch.matches) ask(`Remove ${name} from ${tabName}?`, 'You cannot undo it. The next update makes it again.', target, tabName);
       else remove(target);
     },
     // After a tab is removed, or the connection is lost, the same name can be a

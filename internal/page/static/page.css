@@ -57,7 +57,7 @@ header {
 }
 
 /* Without a connection the values are old, and they must not look live. */
-.old #Strip, .old .register-viewport, .old #Log {
+.old #Strip, .old #Registers, .old #Log, .old #Group {
   filter: grayscale(1);
   opacity: 0.55;
 }

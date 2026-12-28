@@ -70,6 +70,11 @@
   --digits: 9;
 }
 
+/* The link of the group has the numbers of the group. */
+.strip-all .strip-badges {
+  min-width: 0;
+}
+
 .badge {
   display: flex;
   gap: 2px;

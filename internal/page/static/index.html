@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="page.css">
 <link rel="stylesheet" href="tabs.css">
 <link rel="stylesheet" href="widgets.css">
+<link rel="stylesheet" href="group.css">
 <link rel="stylesheet" href="log.css">
 <link rel="stylesheet" href="remove.css">
 <script type="module" src="page.js"></script>
@@ -23,8 +24,9 @@
 <p id="Connection" role="status">Connecting to the server.</p>
 <p id="Empty" hidden>There are no tabs. A tab appears with its first update, for example: <code>stiggle progress files 40/200</code></p>
 <wa-split-panel id="Split" orientation="vertical" position="69">
-  <section id="Registers" slot="start" aria-label="Registers"></section>
+  <section id="Registers" class="register-viewport" slot="start" aria-label="Registers"></section>
   <section id="Log" slot="end" aria-label="Log" tabindex="0"></section>
 </wa-split-panel>
+<section id="Group" aria-label="Registers of all tabs in the group" hidden></section>
 </body>
 </html>

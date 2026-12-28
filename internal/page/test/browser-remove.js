@@ -138,7 +138,7 @@ try {
   console.log('ok   an old question does not remove a new tab');
 
   const strip = `[...document.querySelectorAll('#Strip a')].map((a) => a.textContent).join()`;
-  for (const [want, group] of [['g,solo,two', true], ['solo', false]]) {
+  for (const [want, group] of [['g,solo,all,two', true], ['solo', false]]) {
     await click('.remove-tab');
     await until('the question', () => page.evaluate(open));
     await page.evaluate(`${yes};${yes}`); // Two quick clicks.

@@ -1,10 +1,15 @@
-// The register panes of one tab (SPEC.md 10.3 and 10.4).
+// The registers of one tab (SPEC.md 10.3 and 10.4).
 //
-// Each instance owns the inside of its scroll pane and shows the registers
-// of view.tab in sequence order. layout.js gives each cell its place.
-// pace.js has the rule for the rate,
-// words.js the text of numbers, stale.js the rule for stale registers, trend.js
-// the points of the trend line.
+// Each instance adds one grid to its element and shows the registers of view.tab
+// in sequence order. It does not know if other tabs are on the page: group.js
+// has one instance for each tab. layout.js gives each cell its place, pace.js
+// has the rule for the rate, words.js the text of numbers, stale.js the rule for
+// stale registers, trend.js the points of the trend line.
+//
+// Two properties on the element tell a style sheet how much room it needs:
+//
+//   --register-sets  the number of panes of 10.4, one below the other
+//   --least-rows     the height of the lowest cell, in rows of 4 to a pane
 //
 // A cell shows a register on a fixed area. If something does not fit, the cell
 // can get the focus, with the mouse or the keyboard, and then shows all of it.
@@ -19,6 +24,8 @@ import { knownUntil, staleSources } from './stale.js';
 import { trendPoints } from './trend.js';
 import { countText, durationText, numberText, percentText, rateText } from './words.js';
 
+const NONE = new Map();
+
 // The states and their icons. A Map, because a state is text from outside.
 const icons = new Map([
   ['idle', 'pause'],
@@ -29,22 +36,20 @@ const icons = new Map([
   ['blocked', 'hand'],
 ]);
 
-// createWidgets makes one set of panes. update(view) is called for each drawing,
-// also each second when nothing changed, so that a rate or an age can change.
-// Refer to page.js for the view. remove(tab, register) is called with two names
-// when the user removes a register. redraw() asks for a drawing of the page. All
-// of the page is then from one moment, also when a clock causes the drawing.
+// createWidgets makes one grid. Refer to page.js for the view, update and
+// measure. remove(tab, register) is called with two names when the user removes
+// a register. redraw() asks for a drawing of the page. An instance has no timer.
 export function createWidgets(pane, remove, redraw) {
   const grid = element('div', 'register-grid');
   grid.setAttribute('role', 'list');
-  pane.classList.add('register-viewport');
   pane.append(grid);
 
   let view;
   let stale; // The sources with stale registers.
-  let next; // When the first clock shows its next second.
-  let tick;
-  let previous = [];
+  let next; // When a cell changes without an event.
+  let drawn = null; // What the cells show, or null after a fault.
+  let measured = false;
+  let previous = null;
   let positions = [];
 
   const made = new WeakMap(); // The parts of each cell.
@@ -88,6 +93,7 @@ export function createWidgets(pane, remove, redraw) {
       cell.classList.toggle('stale', staleAt !== undefined);
       if (staleAt !== undefined) {
         setText(age, `${durationText((knownUntil(view) - Date.parse(register.updated)) / 1000)} ago`);
+        if (view.since === null) next = Math.min(next, view.now + 1000);
         if (!age.parentNode) head.append(age);
       } else {
         age.remove();
@@ -102,11 +108,23 @@ export function createWidgets(pane, remove, redraw) {
   pane.addEventListener('keydown', ({ key }) => {
     if (key === 'Escape' && grid.contains(document.activeElement)) document.activeElement.blur();
   });
+  const measureAgain = () => {
+    measured = false;
+    redraw();
+  };
+  pane.addEventListener('focusout', measureAgain); // The open cell was not measured.
+  new ResizeObserver(measureAgain).observe(grid);
 
   return {
     update(newest) {
+      const silent = newest.tab ? staleSources(newest, newest.tab) : NONE;
+      // Without an event, only the time can change a cell.
+      const shows = [newest.tab, newest.live, newest.since, newest.state.stale_seconds, silent.size];
+      if (drawn?.every((part, i) => part === shows[i]) && newest.now >= view.now && newest.now < next) return next;
+      drawn = null;
+      measured = false;
       view = newest;
-      stale = view.tab && staleSources(view, view.tab);
+      stale = silent;
       next = Infinity;
       const registers = view.tab?.registers ?? [];
       if (registers !== previous && !sameLayout(registers, previous)) {
@@ -115,7 +133,8 @@ export function createWidgets(pane, remove, redraw) {
         // Four rows per pane, including any empty rows of the last pane.
         // Keep all cells in one list: a cell can fill a gap in an earlier pane
         // while it stays after the preceding register in the reading order.
-        grid.style.setProperty('--register-rows', Math.max(1, panes.length) * 4);
+        pane.style.setProperty('--register-sets', Math.max(1, panes.length));
+        pane.style.setProperty('--least-rows', Math.min(4, ...panes.flat().map(({ height }) => height)));
         panes.forEach((cells, pane) => {
           for (const { index, x, y, width, height } of cells) {
             positions[index] = { column: x + 1, row: pane * 4 + y + 1, width, height };
@@ -124,23 +143,26 @@ export function createWidgets(pane, remove, redraw) {
       }
       previous = registers;
       cells(registers);
-      clearTimeout(tick);
-      // The page also draws each second. That can be on either side of the second
-      // of a clock, and show the same value two times.
-      if (next - view.now <= 1000) tick = setTimeout(redraw, Math.ceil(next - view.now));
-      // Measure after all changes, so that the browser makes one layout. The
-      // open cell shows all of its text, so it stays as it is.
-      for (const cell of grid.children) {
-        if (cell === document.activeElement) continue;
-        if (made.get(cell).texts.some(isCut)) cell.setAttribute('tabindex', '0');
-        else cell.removeAttribute('tabindex');
+      drawn = shows;
+      return next;
+    },
+    // measure finds the cells with text that is cut. The open cell shows all of
+    // its text, so it stays as it is.
+    measure() {
+      if (measured) return;
+      const changed = [...grid.children].filter((cell) => cell !== document.activeElement &&
+        made.get(cell).texts.some(isCut) !== cell.hasAttribute('tabindex'));
+      for (const cell of changed) {
+        if (cell.hasAttribute('tabindex')) cell.removeAttribute('tabindex');
+        else cell.setAttribute('tabindex', '0');
       }
+      measured = true;
     },
   };
 }
 
 function sameLayout(a, b) {
-  return a.length === b.length && a.every(({ name, size }, i) => name === b[i].name && size === b[i].size);
+  return a.length === b?.length && a.every(({ name, size }, i) => name === b[i].name && size === b[i].size);
 }
 
 // A high letter can go some pixels out of its line, but that is not a cut.
@@ -194,6 +216,7 @@ const kinds = {
       setText(count, percent === null ? 'nothing to do' : counts);
       setText(rate, moves ? rateText(speed.rate) : '');
       trend.draw(register);
+      return moves ? now + 1000 : undefined;
     };
     return { texts: [value, left, count, rate], draw };
   },

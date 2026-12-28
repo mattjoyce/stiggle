@@ -92,7 +92,7 @@ const tests = {
     assert.deepEqual(looks.map((look) => look.slice(1)), [['hand', '3 blocked'], ['circle-xmark', '2 errors'], ['clock', '3 stale']]);
     const { nodes } = await page.call('Accessibility.getFullAXTree');
     assert.deepEqual(nodes.filter(({ role }) => role?.value === 'link').map(({ name }) => name.value),
-      ['build, group, 3 blocked, 2 errors, 3 stale', 'docs', 'linux, 1 blocked, 2 errors, 2 stale', 'windows, 2 blocked, 1 stale']);
+      ['build, group, 3 blocked, 2 errors, 3 stale', 'docs', 'all tabs of build', 'linux, 1 blocked, 2 errors, 2 stale', 'windows, 2 blocked, 1 stale']);
     // A number goes when it becomes zero.
     await state('build.linux', 'ask', 'running', 'asks');
     await send('DELETE', 'build.windows');

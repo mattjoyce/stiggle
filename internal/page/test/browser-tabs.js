@@ -45,6 +45,9 @@ function selected(page, name) {
   ));
 }
 
+const openGroup = (page, name) => until(`group ${name} is open`, () => page.evaluate(
+  `location.hash === '#${name}/' && document.querySelector('${current}')?.hash === '#${name}/'`));
+
 async function press(page, key, code) {
   for (const type of ['rawKeyDown', 'keyUp']) {
     await page.call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code });
@@ -60,7 +63,7 @@ async function addresses() {
   await selected(page, 'a');
   assert.match(await page.evaluate("document.querySelector('#Registers').innerText"), /10\s*\/\s*200/);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${links}')].map(a => [a.textContent, a.hash, a.getAttribute('aria-current')])`), [
-    ['a', '#a/', 'true'], ['solo', '#solo', null], ['a', '#a', 'page'], ['b', '#a.b', null],
+    ['a', '#a/', 'true'], ['solo', '#solo', null], ['all', '#a/', null], ['a', '#a', 'page'], ['b', '#a.b', null],
   ]);
   console.log('ok   T14: #a opens the exact tab and a is first in its group');
 
@@ -79,6 +82,8 @@ async function addresses() {
   console.log('ok   T2: stiggle use a.b, keyboard links, Chrome accessibility tree, Back and Forward');
 
   await page.evaluate(`location.hash = '#a/'`);
+  await openGroup(page, 'a');
+  await page.evaluate(`location.hash = '#a'`);
   await selected(page, 'a');
   await page.evaluate(`location.hash = '#a.b.c'`);
   await until('an unknown address has a notice', () => page.evaluate(
@@ -100,8 +105,10 @@ async function addresses() {
   await page.evaluate(`location.hash = '#jobs/'`);
   await until('the group has a notice', () => page.evaluate(`document.querySelector('.strip-status').textContent === 'Tab or group not found'`));
   await put('jobs.second');
-  const visits = await page.evaluate('history.length');
+  await openGroup(page, 'jobs');
+  await page.evaluate(`location.hash = '#jobs.second'`);
   await selected(page, 'jobs.second');
+  const visits = await page.evaluate('history.length');
   assert.equal(await page.evaluate(`document.querySelector('.strip-status').textContent`), '');
   assert.equal(await page.evaluate(`[...document.querySelectorAll('.strip-group')].map((a) => a.ariaLabel).join()`), 'a, group,jobs, group');
   await page.evaluate(`window.kept = document.querySelector('${current}'); kept.focus()`);
@@ -192,7 +199,7 @@ async function scale() {
   let count = 3;
   for (const total of [3, 30, 100]) {
     for (; count < total; count++) await put(extras[count - 3]);
-    const linkCount = total + 1; // The group link is in addition to the tabs.
+    const linkCount = total + 2; // The links of the group are in addition to the tabs.
     await until(`${total} tabs show`, () => page.evaluate(`document.querySelectorAll('${links}').length === ${linkCount}`));
     assert.equal(await page.evaluate("document.querySelector('header').getBoundingClientRect().height"), height);
     assert.equal(await page.evaluate('location.hash'), '#workers.linux');

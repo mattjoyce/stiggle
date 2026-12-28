@@ -6,16 +6,22 @@
 //   tabs.js     #Strip      which tab, and the address
 //   widgets.js  #Registers  the registers of the tab
 //   log.js      #Log        the log of the tab
+//   group.js    #Group      the registers of each tab of a group
 //   split.js    #Split      the division, with a button in #Tools
 //   remove.js   #Tools      two buttons, and the dialog for all removals
 //
 // A part is made one time with its element. Then update(view) is called when
 // something changed, a maximum of 10 times each second, and also each second
-// when nothing changed. The view is:
+// when nothing changed. It can give the time (server clock, ms) at which the
+// part changes without an event. The page has the one timer for that, so that
+// all of the page is from one moment. A part can also have measure(). It is
+// called after all updates, so that the browser makes one layout. The view is:
 //
 //   view.state  the full state, in the shape of GET /api/state (store.js)
 //   view.tab    the tab to show: one of view.state.tabs, or null
-//   view.notice why view.tab is not the tab of the address, or ''. For tabs.js.
+//   view.group  the group to show: { name, tabs }, or null. Not a tab and a
+//               group at the same time.
+//   view.notice why this is not what the address says, or ''. For tabs.js.
 //   view.stay   true if the address must stay as it is. For tabs.js.
 //   view.live   false if the state is old. The page already shows this.
 //   view.now    the time on the server clock, in ms. Use it for ages, not
@@ -28,6 +34,7 @@
 import './library.js';
 import { countBlocked } from './badges.js';
 import { clockTime, setText } from './dom.js';
+import { createGroup } from './group.js';
 import { follow } from './live.js';
 import { createLog } from './log.js';
 import { createRemoval } from './remove.js';
@@ -46,11 +53,13 @@ const parts = [
   createTabs(byId('Strip')),
   createWidgets(byId('Registers'), removal.register, schedule),
   createLog(byId('Log')),
+  createGroup(byId('Group'), removal.register, schedule),
   removal,
 ];
 
-let shown = null; // The name of the tab.
+let shown = null; // The tab or the group. Refer to pick.
 let waiting = false;
+let tick;
 let drawn = -DRAW_INTERVAL;
 let connected = false;
 let removed = null;
@@ -81,21 +90,36 @@ function schedule() {
 function draw() {
   waiting = false;
   drawn = performance.now();
-  const { tab, notice, stay } = pick(feed.state, location.hash, shown);
-  shown = tab?.name ?? null;
-  const view = { state: feed.state, tab, notice, stay, live: feed.live, now: feed.now(), since: feed.since };
+  const { tab, group, notice, stay } = pick(feed.state, location.hash, shown);
+  shown = group ? { name: group.name, group: true } : tab && { name: tab.name, group: false };
+  const view = { state: feed.state, tab, group, notice, stay, live: feed.live, now: feed.now(), since: feed.since };
+  let next = Infinity;
   fault = false;
+  eachPart((part) => {
+    next = Math.min(next, part.update(view) ?? Infinity);
+  });
+  byId('Empty').hidden = !feed.live || tab !== null || group !== null;
+  byId('Split').hidden = tab === null;
+  byId('Group').hidden = group === null;
+  byId('Tools').hidden = group !== null; // They are for a log, a division and one tab.
+  eachPart((part) => part.measure?.());
+  showConnection();
+  clearTimeout(tick);
+  // The drawing of each second can be on either side of the second of a clock,
+  // and show the same value two times.
+  if (next - view.now <= 1000) tick = setTimeout(schedule, Math.ceil(next - view.now));
+}
+
+// eachPart continues after a fault: the other parts still show their values.
+function eachPart(step) {
   for (const part of parts) {
     try {
-      part.update(view);
+      step(part);
     } catch (err) {
       fault = true;
       console.error(err);
     }
   }
-  showConnection();
-  byId('Empty').hidden = !feed.live || tab !== null;
-  byId('Split').hidden = tab === null;
 }
 
 function showConnection() {

@@ -1,0 +1,82 @@
+/* The group view (SPEC.md 10.5). All of the group has one scroll bar. */
+#Group {
+  --heading-height: 24px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  /* A cell that gets the focus must not go below the heading of its pane. */
+  scroll-padding-top: var(--heading-height);
+}
+
+/* A pane has at least the width of a grid. Thus a narrow window has fewer
+   columns. The rows get the height that they need, and share the height that is
+   left. The line between two columns is the shadow of the right one, so there is
+   none at the left edge and none beside an empty place. */
+.group-panes {
+  --line: 5px; /* As the division between the registers and the log. */
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(23rem, 100% / var(--columns, 1) - var(--line)), 1fr));
+  column-gap: var(--line);
+  min-height: 100%;
+}
+
+.group-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* A tab with more sets of cells uses more rows, not one very high row. */
+  grid-row: span var(--register-sets, 1);
+  box-shadow: calc(-1 * var(--line)) 0 var(--st-line);
+
+  .register-grid {
+    flex: 1;
+    grid-template-rows: repeat(calc(4 * var(--register-sets, 1)), minmax(var(--least-row), 1fr));
+    &:empty {
+      display: block;
+    }
+  }
+  &.has-fault .register-grid {
+    filter: grayscale(1);
+    opacity: 0.55;
+  }
+}
+
+.group-heading {
+  position: sticky;
+  z-index: 2; /* Above a cell that is open. */
+  top: 0;
+  box-sizing: border-box;
+  height: var(--heading-height);
+  margin: 0;
+  background: var(--st-fill);
+  font: 600 13px/var(--heading-height) var(--wa-font-family-body);
+
+  a {
+    display: block;
+    overflow: hidden;
+    padding: 0 8px;
+    color: var(--st-accent);
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  a:focus-visible {
+    outline: 2px solid var(--st-accent);
+    outline-offset: -2px;
+  }
+}
+
+.group-fault {
+  display: none;
+  margin: 0;
+  padding: 4px 8px;
+  background: var(--st-error);
+  color: var(--st-background);
+  font-weight: 600;
+}
+.has-fault .group-fault {
+  display: block;
+}
