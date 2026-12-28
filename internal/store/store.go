@@ -27,8 +27,9 @@ import (
 const (
 	// applicationID marks the file as ours. It is "Stgl" in ASCII.
 	applicationID = 0x5374676c
-	// schemaVersion increases when an older program cannot read the file.
-	schemaVersion = 1
+	// schemaVersion increases when an older program must not use the file.
+	// Version 1 had no token, so its program takes a file and does not show it.
+	schemaVersion = 2
 )
 
 // The columns "updated", "last_seen" and "time" are in milliseconds since 1970.
@@ -54,7 +55,7 @@ CREATE TABLE log (
 `
 
 // The table owner has one row: the token of the server that opened the file last.
-// It is not in the schema, because version 1 did not always have it.
+// It is not in the schema, because a file of version 1 does not have it.
 const claimFile = `
 CREATE TABLE IF NOT EXISTS owner (token TEXT NOT NULL) STRICT;
 DELETE FROM owner;
@@ -99,7 +100,7 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) connect(ctx context.Context, claim bool) ([]state.Tab, error) {
-	if err := check(ctx, s.path); err != nil {
+	if err := s.check(ctx, claim); err != nil {
 		return nil, err
 	}
 	// The lock is held until the connection closes. Each transaction is on the
@@ -136,13 +137,13 @@ func source(path string, settings url.Values) string {
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: settings.Encode()}).String()
 }
 
-// check refuses a file that is not ours before we open it for writes, because
+// check refuses a file that we cannot use before we open it for writes, because
 // that can already change it: SQLite then moves the contents of a -wal file that
 // was left into the file. A connection that only reads sees these contents and
 // changes neither. SQLite can leave an empty -wal and a -shm file, which contain
 // no data.
-func check(ctx context.Context, path string) error {
-	info, err := os.Stat(path)
+func (s *Store) check(ctx context.Context, claim bool) (err error) {
+	info, err := os.Stat(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil // SQLite makes it.
 	}
@@ -152,25 +153,53 @@ func check(ctx context.Context, path string) error {
 	if !info.Mode().IsRegular() {
 		return errNotAFile // To open a pipe can take forever.
 	}
-	db, err := sql.Open("sqlite", source(path, url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(1000)"}}))
+	db, err := sql.Open("sqlite", source(s.path, url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(1000)"}}))
 	if err != nil {
 		return err
 	}
-	var id, version, tables int
-	err = db.QueryRowContext(ctx, `SELECT application_id, user_version, (SELECT count(*) FROM sqlite_schema)
-		FROM pragma_application_id, pragma_user_version`).Scan(&id, &version, &tables)
-	if err = errors.Join(err, db.Close()); err != nil {
+	defer func() { err = errors.Join(err, db.Close()) }()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	switch {
-	case id == 0 && version == 0 && tables == 0: // It is empty.
-		return nil
-	case id != applicationID:
-		return errNotOurs
-	case version > schemaVersion:
-		return errNewer
+	defer func() { _ = tx.Rollback() }()
+	_, err = s.inspect(ctx, tx, claim)
+	return err
+}
+
+// inspect tells if we can use the file, and if it is empty. Without claim, the
+// file must also still have our token.
+func (s *Store) inspect(ctx context.Context, tx *sql.Tx, claim bool) (empty bool, err error) {
+	var id, version, tables int
+	for query, value := range map[string]*int{
+		"PRAGMA application_id":              &id, // A table can hide the function pragma_application_id.
+		"PRAGMA user_version":                &version,
+		"SELECT count(*) FROM sqlite_schema": &tables,
+	} {
+		if err := tx.QueryRowContext(ctx, query).Scan(value); err != nil {
+			return false, err
+		}
 	}
-	return nil
+	switch {
+	case id == 0 && version == 0 && tables == 0: // It is new, or somebody removed the file.
+		return true, nil
+	case id != applicationID:
+		return false, errNotOurs
+	case version > schemaVersion:
+		return false, errNewer
+	case claim:
+		return false, nil
+	case version < schemaVersion: // An older program made it, and it perhaps has no tokens.
+		return false, errTaken
+	}
+	var owned bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM owner WHERE token = ?)", s.token).Scan(&owned); err != nil {
+		return false, err
+	}
+	if !owned {
+		return false, errTaken
+	}
+	return false, nil
 }
 
 // begin makes the file ours and reads it, or, after a fault, makes sure that it
@@ -181,30 +210,22 @@ func (s *Store) begin(ctx context.Context, conn *sql.Conn, claim bool) ([]state.
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }() // It does nothing after Commit.
-	var tables int
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&tables); err != nil {
+	// The file can be different from what check saw. Now nobody else can change it.
+	empty, err := s.inspect(ctx, tx, claim)
+	if err != nil {
 		return nil, err
 	}
-	if tables == 0 { // It is new, or somebody removed the file.
-		claim = true
-		marks := fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, schemaVersion)
-		if _, err := tx.ExecContext(ctx, marks+";"+schema); err != nil {
+	if empty {
+		if _, err := tx.ExecContext(ctx, schema); err != nil {
 			return nil, err
 		}
 	}
-	if claim {
+	if empty || claim {
 		// This also shows a file that cannot be written now, and not at the
 		// first update.
-		if _, err := tx.ExecContext(ctx, claimFile, s.token); err != nil {
+		marks := fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d;", applicationID, schemaVersion)
+		if _, err := tx.ExecContext(ctx, marks+claimFile, s.token); err != nil {
 			return nil, err
-		}
-	} else {
-		var owned bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM owner WHERE token = ?)", s.token).Scan(&owned); err != nil {
-			return nil, err
-		}
-		if !owned {
-			return nil, errTaken
 		}
 	}
 	tabs, err := load(ctx, tx)

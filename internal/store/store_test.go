@@ -277,6 +277,63 @@ func TestSaveWhenAnotherServerHasTheFile(t *testing.T) {
 	}
 }
 
+// The refusal must not move the -wal file of the other server into the file.
+func TestTakenFileDoesNotChange(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "s.db")
+	other, _ := open(t, path)
+	save(t, other, example(t))
+	copied := kill(t, path, "", "-wal")
+	before := filesOf(t, copied)
+	first := &Store{path: copied, token: "ours"}
+	if err := first.Save(t.Context(), nil); !errors.Is(err, errTaken) {
+		t.Fatalf("Save = %v", err)
+	}
+	if !bytes.Equal(before, filesOf(t, copied)) {
+		t.Error("the files of the other server were changed")
+	}
+}
+
+// Version 1 had no token. We continue with its file, and then it must not use
+// the file again: after a fault we would not see that it did.
+func TestFileOfVersion1(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "s.db")
+	s, _ := open(t, path)
+	save(t, s, example(t))
+	if _, err := s.conn.ExecContext(t.Context(), "DROP TABLE owner; PRAGMA user_version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(t.Context(), nil); !errors.Is(err, errTaken) {
+		t.Fatalf("Save after version 1 made the file = %v", err)
+	}
+	s, got := open(t, path)
+	if asJSON(t, got) != asJSON(t, example(t)) {
+		t.Errorf("got %s", asJSON(t, got))
+	}
+	var version int
+	if err := s.conn.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 2 {
+		t.Errorf("version = %d, %v", version, err)
+	}
+}
+
+// Another program can change the file between the check and the lock.
+func TestFileThatChangesAfterTheCheck(t *testing.T) {
+	t.Parallel()
+	for mark, want := range map[string]error{"application_id = 7": errNotOurs, "user_version = 3": errNewer} {
+		s, _ := open(t, filepath.Join(t.TempDir(), "s.db"))
+		if _, err := s.conn.ExecContext(t.Context(), "PRAGMA "+mark); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.begin(t.Context(), s.conn, true); !errors.Is(err, want) {
+			t.Errorf("%s: begin = %v", mark, err)
+		}
+	}
+}
+
 // A different program was killed and left a -wal file. SQLite would move its
 // contents into the file, only because we opened it.
 func TestFileOfAKilledProgramDoesNotChange(t *testing.T) {
@@ -293,25 +350,27 @@ func TestFileOfAKilledProgramDoesNotChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			copied := kill(t, path, "", "-wal")
-			read := func() (raw []byte) {
-				for _, end := range []string{"", "-wal"} {
-					part, err := os.ReadFile(copied + end)
-					if err != nil {
-						t.Fatal(err)
-					}
-					raw = append(raw, part...)
-				}
-				return raw
-			}
-			before := read()
+			before := filesOf(t, copied)
 			if _, _, err := Open(t.Context(), copied); !errors.Is(err, errNotOurs) {
 				t.Fatalf("Open = %v", err)
 			}
-			if !bytes.Equal(before, read()) {
+			if !bytes.Equal(before, filesOf(t, copied)) {
 				t.Error("the files of a different program were changed")
 			}
 		})
 	}
+}
+
+func filesOf(t *testing.T, path string) (raw []byte) {
+	t.Helper()
+	for _, end := range []string{"", "-wal"} {
+		part, err := os.ReadFile(path + end)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw = append(raw, part...)
+	}
+	return raw
 }
 
 // kill copies the files of a Store that is open, which is what a kill leaves.
@@ -370,7 +429,8 @@ func TestRefusedFiles(t *testing.T) {
 		{filepath.Join(dir, "missing", "s.db"), "directory exists"},
 		{file("other.db", "PRAGMA application_id = 0"), "different program"},
 		{file("other-id.db", "PRAGMA application_id = 7"), "different program"},
-		{file("newer.db", "PRAGMA user_version = 2"), "newer version"},
+		{file("newer.db", "PRAGMA user_version = 3"), "newer version"},
+		{file("hidden.db", "PRAGMA user_version = 3; CREATE TABLE pragma_user_version (user_version); INSERT INTO pragma_user_version VALUES (1)"), "newer version"},
 		{file("type.db", "INSERT INTO tabs VALUES ('t'); INSERT INTO registers VALUES ('t', 'r', 1, 'dial', '', 's', 0, '{}')"), `"dial" is not known`},
 		{file("tab.db", "INSERT INTO sources VALUES ('t', 's', 0, 0)"), "not the tab"},
 	} {
