@@ -53,7 +53,7 @@ const frames = (page) => page.evaluate('new Promise((resolve) => requestAnimatio
 const go = (page, address) => page.evaluate(`location.hash = '#${address}'; 0`);
 async function press(page, key, code) {
   for (const type of ['rawKeyDown', 'keyUp']) {
-    await page.call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code });
+    await page.call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(code === 13 && type !== 'keyUp' ? { type: 'keyDown', text: '\r' } : {}) });
   }
 }
 
@@ -424,7 +424,6 @@ const tests = {
     const page = await open('focus/');
     await page.evaluate(`[...document.querySelectorAll('.group-pane h2 a')][1].focus(); 0`);
     await press(page, 'Enter', 13);
-    await page.evaluate(`document.activeElement.click(); 0`);
     await become(page, { address: '#focus.b', current: 'focus,b', notice: '', shows: TAB });
     assert.deepEqual(await page.evaluate(`[document.activeElement.textContent, document.activeElement.getAttribute('aria-current')]`), ['b', 'page']);
     clean(page);

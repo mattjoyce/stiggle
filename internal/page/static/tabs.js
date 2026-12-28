@@ -49,7 +49,7 @@ function neighbour(tabs, name) {
   const groups = [...new Set(tabs.map((tab) => groupOf(tab.name)))].sort();
   const group = groups.find((other) => other >= own) ?? groups.at(-1);
   const members = membersOf(tabs, group);
-  if (group !== own) return members[0] ?? null;
+  if (group !== own) return members.at(group > own ? 0 : -1) ?? null;
   return members.find((tab) => tab.name >= name) ?? members.at(-1);
 }
 

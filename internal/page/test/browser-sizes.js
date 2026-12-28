@@ -205,18 +205,18 @@ const tests = {
 
   async 'each tab keeps its own scroll position'() {
     const page = await show('auto-40', 40);
-    await resize(page, 1000, 700);
+    await resize(page, 320, 700); // Narrower than a pane.
     const go = async (tab, count) => {
       await page.evaluate(`location.hash = '#${tab}'; 0`);
       await until(tab, () => page.evaluate(`document.querySelectorAll('#Registers .cell').length === ${count}`));
       await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => 0)');
-      return page.evaluate(`document.getElementById('Registers').scrollTop`);
+      return page.evaluate(`[document.getElementById('Registers').scrollLeft, document.getElementById('Registers').scrollTop]`);
     };
-    await page.evaluate(`document.getElementById('Registers').scrollTop = 500; 0`);
-    assert.equal(await go('numbers', 20), 0, 'a tab that opens shows its first registers');
-    await page.evaluate(`document.getElementById('Registers').scrollTop = 100; 0`);
-    assert.equal(await go('auto-40', 40), 500);
-    assert.equal(await go('numbers', 20), 100);
+    await page.evaluate(`document.getElementById('Registers').scrollTo(40, 500); 0`);
+    assert.deepEqual(await go('numbers', 20), [0, 0], 'a tab that opens shows its first registers');
+    await page.evaluate(`document.getElementById('Registers').scrollTo(17, 100); 0`);
+    assert.deepEqual(await go('auto-40', 40), [40, 500]);
+    assert.deepEqual(await go('numbers', 20), [17, 100]);
     assert.deepEqual(page.problems, []);
   },
 

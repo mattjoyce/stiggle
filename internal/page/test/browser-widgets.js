@@ -195,9 +195,7 @@ const tests = {
       assert.deepEqual(wrong, [], `width ${width}`);
     }
     const cut = await page.evaluate(`[...document.querySelectorAll('.cell[tabindex]')].map((cell) => cell.querySelector('.name').textContent)`);
-    assert.equal(cut.filter((name) => name === name64).length, 2);
-    for (const name of ['sum', 'after']) assert.ok(!cut.includes(name), `${name} is not cut`);
-    for (const name of ['long-text', 'one-word', 'text', 'word']) assert.ok(cut.includes(name), name);
+    assert.deepEqual(cut, [name64, name64, 'long-text', 'one-word', 'text', 'word'], 'these cells open, and no others');
     await page.evaluate(`document.querySelector('.cell[tabindex]').focus()`);
     // The remove buttons are between the cells.
     const nextCell = async () => {

@@ -48,18 +48,18 @@ export function keyed(parent, { key, create, update = () => {} }) {
 // keepScroll gives each tab or group its own scroll position in one element.
 // Call show(name), or show(null), before a drawing, and restore() after it.
 export function keepScroll(root) {
-  const tops = new Map();
+  const places = new Map();
   let shown = null;
   let arrived = false; // true from the change to the next restore
   return {
     show(name) {
       if (name === shown) return;
-      if (shown !== null) tops.set(shown, root.scrollTop);
+      if (shown !== null) places.set(shown, [root.scrollLeft, root.scrollTop]);
       shown = name;
       arrived = name !== null;
     },
     restore() {
-      if (arrived) root.scrollTop = tops.get(shown) ?? 0;
+      if (arrived) root.scrollTo(...(places.get(shown) ?? [0, 0]));
       arrived = false;
     },
   };

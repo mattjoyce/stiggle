@@ -712,5 +712,7 @@ Contents: section 11.
 | 77 | How do the panes of a group share the window? | With equal widths, in one or two rows if there is room. A usual window has the height for only two rows of small cells. The size of a register, and not the page, says what is important. The page does not change the sequence to fill empty places, because the user finds a tab by its position. |
 | 78 | Why does the group view have only one scroll bar? | A pane that scrolls would hide a `blocked` register, and it would catch the finger or the wheel of a user who wants to see the next tab. The cost is that a tab with many registers is long. |
 | 79 | Why can the user not remove a full tab in the group view? | The removal also erases the log, which the group view does not show. The user must see what they remove. |
+| 80 | Can a register fill a gap in an earlier pane? | Yes. Without that, one large register would leave empty places that nothing can use. The reading order for the keyboard and a screen reader stays the sequence, so only the eye sees the difference. |
+| 81 | Why do all cells become smaller when a tab without sizes gets its ninth register? | Eight at `medium` fill one pane. A rule that remembers the earlier size would make the layout depend on what occurred before, and two pages could show different layouts. A writer who needs a fixed size sends one. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28. Decisions 68 to 79 are from 2026-12-29.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28. Decisions 68 to 81 are from 2026-12-29.
