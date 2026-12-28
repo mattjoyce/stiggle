@@ -537,3 +537,41 @@ func BenchmarkSaveFull(b *testing.B) {
 		}
 	}
 }
+
+func TestEvictedSourceIsRemovedFromStore(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "eviction.db")
+	s, _ := open(t, path)
+	core := state.New(0)
+	log := func(now time.Time, source string) {
+		t.Helper()
+		if _, _, err := core.Log(now, "work", state.LogInput{Source: source, Text: "work"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log(start, "finished")
+	if _, _, err := core.End(start, "work", "finished"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range state.MaxSources - 1 {
+		log(start, fmt.Sprintf("active-%d", i))
+	}
+	save(t, s, core.Snapshot(start).Tabs)
+	closeStore(t, s)
+
+	s, loaded := open(t, path)
+	core = state.New(0, loaded...)
+	now := start.Add(time.Second)
+	log(now, "incoming")
+	save(t, s, core.Snapshot(now).Tabs)
+	closeStore(t, s)
+
+	_, loaded = open(t, path)
+	tab := loaded[0]
+	if len(tab.Sources) != state.MaxSources || tab.Sources[len(tab.Sources)-1].Name != "incoming" {
+		t.Fatalf("sources after restart: %+v", tab.Sources)
+	}
+	if tab.Log[0].Source != "finished" {
+		t.Errorf("the evicted source's log line was lost: %+v", tab.Log[0])
+	}
+}

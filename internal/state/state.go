@@ -145,13 +145,15 @@ func (c *Core) Put(now time.Time, tabName, registerName string, update Update) (
 	}
 	size, warnings := correctSize(update.Size)
 	fix.warn(warnings...)
-	if err := c.room(tabName, registerName, sourceName); err != nil {
+	drop, err := c.room(tabName, registerName, sourceName)
+	if err != nil {
 		return nil, nil, err
 	}
 
 	// The update is accepted. Nothing after this line can fail.
 	c.runDue(now)
 	t := c.openTab(tabName)
+	c.dropSource(now, t, drop)
 	r := t.registers[registerName]
 	if r == nil {
 		t.order++
@@ -200,12 +202,14 @@ func (c *Core) Log(now time.Time, tabName string, input LogInput) ([]Event, []st
 	fix.warn(warnings...)
 	text, warnings := cut(input.Text, MaxLogText)
 	fix.warn(warnings...)
-	if err := c.room(tabName, "", sourceName); err != nil {
+	drop, err := c.room(tabName, "", sourceName)
+	if err != nil {
 		return nil, nil, err
 	}
 
 	c.runDue(now) // This ends the previous second before a new one starts.
 	t := c.openTab(tabName)
+	c.dropSource(now, t, drop)
 	s := c.see(now, t, sourceName)
 	if !now.Before(s.windowEnd) {
 		s.windowEnd = now.Add(time.Second)
@@ -389,23 +393,54 @@ func (c *Core) TabNames() []string {
 	return names
 }
 
-// room rejects an update that would add more than the limits permit. An update
-// to things that exist is always accepted. An empty register name is a log line.
-func (c *Core) room(tabName, registerName, sourceName string) error {
+// room checks the limits without changing the state. It can give the name of
+// a source to drop when the update is accepted. An empty register name is a log line.
+func (c *Core) room(tabName, registerName, sourceName string) (string, error) {
 	t := c.tabs[tabName]
 	if t == nil {
 		if len(c.tabs) >= MaxTabs {
-			return reject("There are already %d tabs, which is the limit; send updates to a tab that exists, or remove one.", MaxTabs)
+			return "", reject("There are already %d tabs, which is the limit; send updates to a tab that exists, or remove one.", MaxTabs)
 		}
-		return nil
+		return "", nil
 	}
 	if registerName != "" && t.registers[registerName] == nil && len(t.registers) >= MaxRegisters {
-		return reject("Tab %q already has %d registers, which is the limit; use the same register name for each update, or remove one.", tabName, MaxRegisters)
+		return "", reject("Tab %q already has %d registers, which is the limit; use the same register name for each update, or remove one.", tabName, MaxRegisters)
 	}
 	if t.sources[sourceName] == nil && len(t.sources) >= MaxSources {
-		return reject("Tab %q already has %d sources, which is the limit; use the same source name for each update, or remove the tab.", tabName, MaxSources)
+		if drop := t.oldestEndedSource(); drop != "" {
+			return drop, nil
+		}
+		return "", reject("Tab %q already has %d sources, which is the limit; use the same source name for each update, or remove the tab.", tabName, MaxSources)
 	}
-	return nil
+	return "", nil
+}
+
+// oldestEndedSource gives the least recently updated ended source with no
+// registers. For equal times, the source name decides.
+func (t *tab) oldestEndedSource() string {
+	used := make(map[string]bool, len(t.registers))
+	for _, r := range t.registers {
+		used[r.Source] = true
+	}
+	var oldest *source
+	for _, s := range t.sources {
+		if s.Ended && !used[s.Name] && (oldest == nil || s.LastSeen.Before(oldest.LastSeen) ||
+			(s.LastSeen.Equal(oldest.LastSeen) && s.Name < oldest.Name)) {
+			oldest = s
+		}
+	}
+	if oldest == nil {
+		return ""
+	}
+	return oldest.Name
+}
+
+func (c *Core) dropSource(now time.Time, t *tab, name string) {
+	if s := t.sources[name]; s != nil {
+		// The source has no more log window after this update.
+		c.addDiscarded(now, t, s)
+		delete(t.sources, name)
+	}
 }
 
 func (c *Core) openTab(tabName string) *tab {
@@ -500,6 +535,13 @@ func (c *Core) reportDiscarded(now time.Time, t *tab, s *source) {
 	}
 	if now.Before(s.windowEnd) {
 		c.schedule(s.windowEnd)
+		return
+	}
+	c.addDiscarded(now, t, s)
+}
+
+func (c *Core) addDiscarded(now time.Time, t *tab, s *source) {
+	if s.discarded == 0 {
 		return
 	}
 	text := fmt.Sprintf("Log lines discarded: %d. The limit is %d lines each second.", s.discarded, MaxLinesInSecond)

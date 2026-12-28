@@ -136,8 +136,6 @@ func (w *writer) registers(tab state.Tab, old, now contents) {
 }
 
 func (w *writer) sources(tabName string, old, now contents) {
-	// A source is never removed alone, but its tab can be removed and made
-	// again between two calls.
 	for name := range old.sources {
 		if _, exists := now.sources[name]; !exists {
 			w.do("DELETE FROM sources WHERE tab = ? AND name = ?", tabName, name)

@@ -668,3 +668,70 @@ func TestFirstSourceEventAtTimeZero(t *testing.T) {
 		t.Errorf("events = %+v, err = %v, want a register and a source event", events, err)
 	}
 }
+
+func TestSourceEviction(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.put(0, "keep", SetText{})()
+	f.ok(f.core.End(at(0), "t", "s"))()
+	putLog := func(d time.Duration, source string) {
+		f.Helper()
+		f.ok(f.core.Log(at(d), "t", LogInput{Source: source, Text: "keep the log"}))()
+	}
+	putLog(0, "active")
+	for _, source := range []string{"z", "a"} {
+		putLog(time.Millisecond, source)
+		f.ok(f.core.End(at(time.Millisecond), "t", source))()
+	}
+	putLog(2*time.Millisecond, "newer")
+	f.ok(f.core.End(at(2*time.Millisecond), "t", "newer"))()
+	for i := range MaxSources - 5 {
+		putLog(2*time.Millisecond, fmt.Sprintf("fill-%d", i))
+	}
+	for i := range MaxRegisters - 1 {
+		f.put(2*time.Millisecond, fmt.Sprintf("r%d", i), SetText{})()
+	}
+	f.ok(f.core.End(at(2*time.Millisecond), "t", "s"))()
+	f.take()
+
+	now := at(3 * time.Millisecond)
+	before := f.core.Snapshot(now)
+	f.rejected(f.core.Put(now, "t", "more", Update{Source: "incoming", Input: SetText{}}))
+	f.rejected(f.core.Put(now, "t", "keep", Update{Source: "incoming", Input: TimerAction{Action: "bad"}}))
+	equal(t, "rejected updates leave the sources alone", f.core.Snapshot(now), before)
+
+	f.ok(f.core.Put(now, "t", "keep", Update{Source: "incoming", Input: SetText{}}))()
+	// s was still a register's source when the update needed room.
+	var removed []string
+	after := f.tab("t")
+	for _, s := range before.Tabs[0].Sources {
+		if !slices.ContainsFunc(after.Sources, func(current Source) bool { return current.Name == s.Name }) {
+			removed = append(removed, s.Name)
+		}
+	}
+	equal(t, "eviction", removed, []string{"a"})
+	equal(t, "number of sources", len(after.Sources), MaxSources)
+	equal(t, "log stays", after.Log, before.Tabs[0].Log)
+
+	f.take()
+	f.tick(time.Second)
+	if events := f.take(); slices.ContainsFunc(events, func(event string) bool { return strings.HasPrefix(event, "source t a ") }) {
+		t.Errorf("a dropped source still sent its pending end: %v", events)
+	}
+}
+
+func TestSourceEvictionKeepsDiscardedLogCount(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.flood(0, 3)
+	f.ok(f.core.End(at(0), "t", "s"))()
+	for i := range MaxSources {
+		f.ok(f.core.Log(at(1), "t", LogInput{Source: fmt.Sprintf("fill-%d", i), Text: "fill"}))()
+	}
+	log := f.tab("t").Log
+	equal(t, "discarded count before the new log", log[len(log)-2].Text, fmt.Sprintf(discardLine, 3))
+	equal(t, "warning source and level", log[len(log)-2].Source+"/"+log[len(log)-2].Level, "s/warn")
+	f.take()
+	f.tick(time.Second)
+	equal(t, "no second warning", f.take(), []string{})
+}
