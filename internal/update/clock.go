@@ -47,12 +47,17 @@ func (c *Command) countdown(now time.Time, words []string) error {
 }
 
 // nextClock gives the next moment at which the local clock shows this time. A
-// clock change can remove the time from one day.
+// clock change can remove the time from one day, or give it two times. Thus we
+// try the time with each offset from UTC near that day, the earlier one first.
 func nextClock(now time.Time, hour, minute int) time.Time {
-	for day := now.Day(); ; day++ {
-		at := time.Date(now.Year(), now.Month(), day, hour, minute, 0, 0, now.Location())
-		if at.After(now) && at.Hour() == hour && at.Minute() == minute {
-			return at
+	year, month, today := now.Date()
+	for day := today; ; day++ {
+		for near := day - 1; near <= day+1; near++ {
+			_, offset := time.Date(year, month, near, 12, 0, 0, 0, now.Location()).Zone()
+			at := time.Date(year, month, day, hour, minute, 0, 0, time.FixedZone("", offset)).In(now.Location())
+			if at.After(now) && at.Hour() == hour && at.Minute() == minute {
+				return at
+			}
 		}
 	}
 }

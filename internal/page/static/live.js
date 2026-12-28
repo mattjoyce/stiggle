@@ -24,6 +24,7 @@ const defaults = {
   silent: 40_000, // The server sends a comment each 15 seconds.
   retry: 500, // The first wait before a new connection. Then two times longer each time.
   retryMost: 3_000,
+  clock: 1_000, // How often we compare our two clocks.
   steady: 10_000, // After a connection of this length, the first wait is 0.
 };
 
@@ -67,6 +68,15 @@ export function follow(changed, options = {}) {
       clearTimeout(silent);
       silent = limit(settings.silent, 'the server is silent');
     };
+
+    // feed.now() depends on the clock of this computer. If a person changes that
+    // clock, it moves apart from the clock of the page. That can also occur when
+    // the computer sleeps. A new connection measures the difference again.
+    const apart = () => Date.now() - performance.now();
+    const first = apart();
+    const compare = setInterval(() => {
+      if (Math.abs(apart() - first) > 1000) stop.abort(new Error('the clock of this computer was changed'));
+    }, settings.clock);
 
     let state = null;
     const early = []; // Events that arrive before the state.
@@ -117,6 +127,7 @@ export function follow(changed, options = {}) {
       stop.abort(new Error('the connection ended'));
       clearTimeout(start);
       clearTimeout(silent);
+      clearInterval(compare);
       closed.signal.removeEventListener('abort', close);
     }
   }

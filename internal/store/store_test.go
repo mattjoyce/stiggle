@@ -300,28 +300,41 @@ func TestTakenFileDoesNotChange(t *testing.T) {
 	}
 }
 
-// Version 1 had no token. We continue with its file, and then it must not use
-// the file again: after a fault we would not see that it did.
-func TestFileOfVersion1(t *testing.T) {
+// We continue with the file of an older version, and then that version must not
+// use the file again. Version 1 had no token: after a fault we would not see that
+// it did. Version 2, in v0.4.0, does not know timers and countdowns.
+func TestFileOfOlderVersion(t *testing.T) {
 	t.Parallel()
+	for name, change := range map[string]string{
+		"version 1": "DROP TABLE owner; PRAGMA user_version = 1",
+		"version 2": "PRAGMA user_version = 2",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			continueFile(t, change)
+		})
+	}
+}
+
+func continueFile(t *testing.T, change string) {
 	path := filepath.Join(t.TempDir(), "s.db")
 	s, _ := open(t, path)
 	save(t, s, example(t))
-	if _, err := s.conn.ExecContext(t.Context(), "DROP TABLE owner; PRAGMA user_version = 1"); err != nil {
+	if _, err := s.conn.ExecContext(t.Context(), change); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Save(t.Context(), nil); !errors.Is(err, errTaken) {
-		t.Fatalf("Save after version 1 made the file = %v", err)
+		t.Fatalf("Save after the change = %v", err)
 	}
 	s, got := open(t, path)
 	if asJSON(t, got) != asJSON(t, example(t)) {
 		t.Errorf("got %s", asJSON(t, got))
 	}
 	var version int
-	if err := s.conn.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != schemaVersion {
+	if err := s.conn.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 3 {
 		t.Errorf("version = %d, %v", version, err)
 	}
 }

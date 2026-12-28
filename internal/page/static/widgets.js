@@ -51,7 +51,7 @@ export function createWidgets(pane, remove, serverNow) {
         const time = { ...view, now: serverNow() };
         // A source can become stale between two drawings of the page.
         drawClocks(time, staleSources(time, time.tab));
-      }, Math.ceil(next - serverNow()));
+      }, Math.min(1000, Math.ceil(next - serverNow()))); // A timer can start far in the future.
     }
   }
 

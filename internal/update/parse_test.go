@@ -63,27 +63,36 @@ func TestParse(t *testing.T) {
 
 func TestCountdownLocalTime(t *testing.T) {
 	t.Parallel()
-	local, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ now, clock, want string }{
-		{"2026-06-01T14:00:00-04:00", "14:30", "2026-06-01T18:30:00Z"},
-		{"2026-06-01T14:30:00-04:00", "14:30", "2026-06-02T18:30:00Z"},
-		{"2026-06-01T23:00:00-04:00", "14:30", "2026-06-02T18:30:00Z"},
-		{"2026-03-08T01:00:00-05:00", "02:30", "2026-03-09T06:30:00Z"},
-		{"2026-11-01T00:45:00-04:00", "01:30", "2026-11-01T05:30:00Z"},
-		{"2026-11-01T01:45:00-04:00", "01:30", "2026-11-02T06:30:00Z"}, // Not the second 01:30 of this day.
-		{"2040-12-31T12:00:00-05:00", "14:30", "2040-12-31T19:30:00Z"},
-		{"2040-12-31T23:00:00-05:00", "14:30", "2041-01-01T19:30:00Z"},
+	for _, tc := range []struct{ zone, now, clock, want string }{
+		{"America/New_York", "2026-06-01T14:00:00-04:00", "14:30", "2026-06-01T18:30:00Z"},
+		{"America/New_York", "2026-06-01T14:30:00-04:00", "14:30", "2026-06-02T18:30:00Z"},
+		{"America/New_York", "2026-06-01T23:00:00-04:00", "14:30", "2026-06-02T18:30:00Z"},
+		{"America/New_York", "2040-12-31T12:00:00-05:00", "14:30", "2040-12-31T19:30:00Z"},
+		{"America/New_York", "2040-12-31T23:00:00-05:00", "14:30", "2041-01-01T19:30:00Z"},
+		// This day does not have the time.
+		{"America/New_York", "2026-03-08T01:00:00-05:00", "02:30", "2026-03-09T06:30:00Z"},
+		// This day has the time two times. Go selects the first one west of UTC
+		// and the second one east of it.
+		{"America/New_York", "2026-11-01T00:45:00-04:00", "01:30", "2026-11-01T05:30:00Z"},
+		{"America/New_York", "2026-11-01T01:45:00-04:00", "01:30", "2026-11-01T06:30:00Z"},
+		{"America/New_York", "2026-11-01T01:45:00-05:00", "01:30", "2026-11-02T06:30:00Z"},
+		{"Australia/Sydney", "2026-04-05T01:00:00+11:00", "02:00", "2026-04-04T15:00:00Z"},
+		{"Australia/Sydney", "2026-04-05T02:30:00+11:00", "02:00", "2026-04-04T16:00:00Z"},
+		{"Australia/Sydney", "2026-04-05T02:30:00+10:00", "02:00", "2026-04-05T16:00:00Z"},
+		// The clock goes back at the end of the day, into the same day.
+		{"Asia/Beirut", "2026-10-24T23:45:00+03:00", "23:30", "2026-10-24T21:30:00Z"},
 	} {
+		local, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
 		now, err := time.Parse(time.RFC3339, tc.now)
 		if err != nil {
 			t.Fatal(err)
 		}
 		cmd, warnings, err := Parse(now.In(local), []string{"countdown", "build", tc.clock})
 		if err != nil || len(warnings) != 0 || cmd.Seconds != 0 || cmd.Deadline.Format(time.RFC3339) != tc.want {
-			t.Errorf("at %s, %s: got %+v, %q, %v, want %s", tc.now, tc.clock, cmd, warnings, err, tc.want)
+			t.Errorf("in %s at %s, %s: got %+v, %q, %v, want %s", tc.zone, tc.now, tc.clock, cmd, warnings, err, tc.want)
 		}
 	}
 }
