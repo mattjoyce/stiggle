@@ -44,7 +44,7 @@ createSplit(byId('Split'), byId('Tools'));
 const removal = createRemoval(byId('Tools'));
 const parts = [
   createTabs(byId('Strip')),
-  createWidgets(byId('Registers'), removal.register, () => feed.now()),
+  createWidgets(byId('Registers'), removal.register, schedule),
   createLog(byId('Log')),
   removal,
 ];

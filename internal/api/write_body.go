@@ -214,7 +214,7 @@ func (b *writeBody) log() (state.LogInput, error) {
 func (b *writeBody) endSource() (string, error) {
 	b.known = "source"
 	raw := b.take("source")
-	if raw == nil || isNull(raw) {
+	if raw == nil {
 		return "", nil
 	}
 	source, ok := jsonString(raw)

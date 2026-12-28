@@ -385,7 +385,11 @@ func TestEndWithoutSource(t *testing.T) {
 	t.Parallel()
 	f := startAPI(t)
 	f.accepted(t, http.MethodPost, "/api/tabs/example/log", `{"text":"hello"}`)
-	for _, body := range []string{"", "{}", `{"source":null}`} {
+	f.send(t, http.MethodPost, "/api/tabs/example/end", `{"source":null}`, http.StatusBadRequest)
+	if f.hub.Snapshot().Tabs[0].Sources[0].Ended {
+		t.Error("a source that is not text ended the work of a writer")
+	}
+	for _, body := range []string{"", "{}"} {
 		wantWarning(t, f.accepted(t, http.MethodPost, "/api/tabs/example/end", body), `"unknown"`)
 	}
 	if sources := f.hub.Snapshot().Tabs[0].Sources; len(sources) != 1 || !sources[0].Ended {

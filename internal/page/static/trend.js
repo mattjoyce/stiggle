@@ -14,11 +14,12 @@ export function trendPoints(samples, width, height) {
   if (!(last > first)) return [];
   const [low, high] = range(read.map(({ value }) => value));
   // The difference of two very large numbers can be too large for a number.
-  // Half of it is not.
-  const half = high / 2 - low / 2;
+  // Half of it is not. But half of a very small number can be 0.
+  const part = Number.isFinite(high - low) ? 1 : 2;
+  const tall = high / part - low / part;
   return read.map(({ time, value }) => [
     ((time - first) / (last - first)) * width,
-    height - (half > 0 ? (value / 2 - low / 2) / half : 0.5) * height,
+    height - (tall > 0 ? (value / part - low / part) / tall : 0.5) * height,
   ]);
 }
 

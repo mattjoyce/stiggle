@@ -134,7 +134,7 @@ Countdown rules:
 8. The page shows a stale register with decreased brightness and with the age of its last update.
 9. A running timer of a stale register shows the elapsed time at the end of the stale time.
 10. An end message from a source that is not in the tab changes nothing. The server puts a warning in the reply.
-11. The server rejects an end message in which the source is present but is not text. It must not end the work of a different writer.
+11. The server rejects an end message in which the source is present but is not text, also `null`. It must not end the work of a different writer.
 12. A source is silent from the end of the stale time. The page calculates this with the server clock. The server sends no event for it.
 13. While the page has no connection, no more registers become stale, because the page cannot know if their sources sent an update. A register that was stale stays stale, and its age does not increase.
 

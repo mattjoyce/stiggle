@@ -126,16 +126,28 @@ async function ticks() {
 async function stale() {
   await timer('quiet', 'build', 'start');
   await countdown('quiet', 6);
+  await send('PUT', 'quiet/reg/files', { type: 'counter', inc: 1 });
   const tab = (await snapshot()).tabs.find(({ name }) => name === 'quiet');
   const cutoff = Date.parse(tab.sources[0].last_seen) + STALE;
   const elapsed = Math.floor((cutoff - Date.parse(tab.registers[0].value.started)) / 1000);
   const page = await show('quiet');
   await waitFor(page, 'deadline', 'left');
   assert.equal((await onPage(page, 'build'))[1], 'running');
+  await page.evaluate(`(() => {
+    window.mixed = [];
+    const look = () => {
+      const marks = [...document.querySelectorAll('#Registers .cell')].map((cell) => cell.classList.contains('stale'));
+      marks.push([...document.querySelectorAll('#Strip .badge')].some((badge) => badge.textContent.includes('3')));
+      if (new Set(marks).size > 1) mixed.push(marks.join());
+      requestAnimationFrame(look);
+    };
+    look();
+  })()`);
   await waitFor(page, 'build', 'held');
   const held = [shortTime(elapsed), 'held', true];
   assert.deepEqual(await onPage(page, 'build'), held);
   assert.deepEqual((await onPage(page, 'deadline')).slice(1), ['left', true]);
+  assert.deepEqual(await page.evaluate('window.mixed'), [], 'all of the page becomes stale in one drawing');
   const fresh = await show('quiet');
   await until('the stale deadline goes at least one second overdue', async () => {
     const [value, state, dim] = await onPage(page, 'deadline');
@@ -210,6 +222,30 @@ async function looks() {
   clean(page);
 }
 
+// A timer that started while the clock of the server was wrong.
+async function ahead() {
+  const rewrite = ({ url, body }) => {
+    if (!url.endsWith('/api/state')) return;
+    const state = JSON.parse(body);
+    const started = new Date(Date.parse(state.server_time) + 30 * 86_400_000).toISOString();
+    state.tabs = [{ name: 'ahead', log: [], sources: [{ name: 'worker', last_seen: state.server_time, ended: true }],
+      registers: [{ name: 'build', type: 'timer', value: { running: true, started, elapsed_ms: 0 }, source: 'worker', order: 1, updated: state.server_time, size: null }] }];
+    return { body: JSON.stringify(state) };
+  };
+  const page = await show('ahead', { rewrite });
+  const count = await page.evaluate(`(async () => {
+    const real = window.setTimeout;
+    let count = 0;
+    window.setTimeout = (...all) => { count++; return real(...all); };
+    await new Promise((resolve) => real(resolve, 2000));
+    window.setTimeout = real;
+    return count;
+  })()`);
+  assert.ok(count < 20, `${count} timeouts in 2 seconds`);
+  assert.deepEqual(await onPage(page, 'build'), ['0:00', 'running', false]);
+  clean(page);
+}
+
 async function lost() {
   await timer('lost', 'build', 'start');
   await countdown('lost', 4);
@@ -238,6 +274,7 @@ try {
     'second boundaries without events, skewed clocks (T20), end, stop and reset': ticks,
     'a stale timer holds at the cutoff and a stale countdown passes its deadline': stale,
     'both themes, cell widths, text fallback and no live region': looks,
+    'a timer that starts far in the future does not load the page': ahead,
     'a lost connection holds both clocks at the loss time': lost,
   })) {
     try {

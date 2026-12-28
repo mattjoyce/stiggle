@@ -41,6 +41,7 @@ test('very large, very small and negative values stay in the box', () => {
   assert.deepEqual(line([0, 1e300], [1, 1e300]), [[0, 10], [100, 10]]);
   assert.deepEqual(line([0, -1e300], [1, 1e300]), [[0, 20], [100, 0]]);
   assert.deepEqual(line([0, -30], [1, -10]), [[0, 20], [100, 0]]);
+  assert.deepEqual(line([0, 0], [1, 5e-324]), [[0, 20], [100, 0]]);
   for (const values of [[1e300, 1.0000000000000002e300], [0, 5e-324], [5e-324, 1e-323], [1e15, 1e15 + 1], [-huge, -huge]]) {
     for (const [x, y] of line([0, values[0]], [1, values[1]])) {
       assert.ok(x >= 0 && x <= 100 && y >= 0 && y <= 20, `${values}: ${x},${y}`);
