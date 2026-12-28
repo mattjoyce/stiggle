@@ -73,7 +73,7 @@ export function createWidgets(pane, remove) {
       } else {
         age.remove();
       }
-      draw(register, view);
+      draw(register, view, isStale);
     },
   });
 
@@ -113,7 +113,7 @@ function kind({ type, value }) {
   return 'text';
 }
 
-// Each kind adds its parts to the card. It gives draw(register, view), and the
+// Each kind adds its parts to the card. It gives draw(register, view, isStale), and the
 // parts with text that can be too long.
 const kinds = {
   progress(card, cell) {
@@ -131,13 +131,13 @@ const kinds = {
 
     let known; // The register for which we know the speed.
     let speed;
-    const draw = (register, { tab, live, now }) => {
+    const draw = (register, { tab, live, now }, isStale) => {
       if (register !== known) speed = pace(register.samples);
       known = register;
       const { value: done, total } = register.value;
       const percent = percentText(done, total);
       const counts = countText(done, total);
-      const moves = speed && live && now <= speed.until && done < total && !hasEnded(tab, register.source);
+      const moves = speed && live && !isStale && now <= speed.until && done < total && !hasEnded(tab, register.source);
       const seconds = moves ? secondsLeft(speed, done, total, now) : null;
 
       cell.classList.toggle('complete', percent === '100%');

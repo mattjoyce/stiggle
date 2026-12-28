@@ -391,7 +391,7 @@ stiggle end
 
 The clock display is one small custom element. The library does not have one.
 
-1. A rate shows only when there are sufficient updates to calculate it. An estimated time shows only with a rate, a total and a state that is not at its end.
+1. A rate shows only when there are sufficient updates to calculate it. An estimated time shows only with a rate, a total and a state that is not at its end. A stale register shows neither.
 2. A text that is too long is cut in its cell. The full text shows when the cell has the focus.
 3. In a stale register, the text, the icon and the bar have one quiet colour. The age of the last update is beside the source, for example `12 min ago`. The mark of an error at the edge of the cell keeps its colour.
 

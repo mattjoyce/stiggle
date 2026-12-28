@@ -120,6 +120,21 @@ const together = {
 
 // These need a quiet server, stop it, or need the focus.
 const alone = {
+  async 'a stale register shows no rate and no time left'() {
+    const move = (value) => send('PUT', 'speed/reg/files', { type: 'progress', value, total: 100, source: 'worker' });
+    await move(1);
+    const page = await show('speed');
+    const moves = () => page.evaluate(`document.querySelector('.left').textContent !== '' && document.querySelector('.rate').textContent !== ''`);
+    for (let value = 2; value < 9; value++) {
+      await sleep(900);
+      await move(value);
+    }
+    await until('a rate', moves);
+    await page.become(['files']);
+    assert.equal(await page.evaluate(`document.querySelector('.left').textContent + document.querySelector('.rate').textContent`), '');
+    clean(page);
+  },
+
   async 'the stale mark appears without an event from the server'() {
     // An event of any tab makes a drawing, so nobody sends one here.
     await count('none', 'files', 'quiet');
