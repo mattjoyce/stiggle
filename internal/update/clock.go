@@ -46,27 +46,13 @@ func (c *Command) countdown(now time.Time, words []string) error {
 	return nil
 }
 
+// nextClock gives the next moment at which the local clock shows this time. A
+// clock change can remove the time from one day.
 func nextClock(now time.Time, hour, minute int) time.Time {
-	// Check each interval with a fixed UTC offset. A change of offset can
-	// skip this time of day or make it occur twice.
-	for at := now; ; {
-		_, offset := at.Zone()
-		wall := time.Date(at.Year(), at.Month(), at.Day(), hour, minute, 0, 0, time.UTC)
-		candidate := wall.Add(-time.Duration(offset) * time.Second)
-		if candidate.Before(at) || !candidate.After(now) {
-			candidate = candidate.AddDate(0, 0, 1)
+	for day := now.Day(); ; day++ {
+		at := time.Date(now.Year(), now.Month(), day, hour, minute, 0, 0, now.Location())
+		if at.After(now) && at.Hour() == hour && at.Minute() == minute {
+			return at
 		}
-		_, end := at.ZoneBounds()
-		if end.IsZero() {
-			return candidate
-		}
-		if !end.After(at) {
-			// The extrapolated bound in a leap year can end a day early.
-			end = time.Date(at.UTC().Year()+1, 1, 1, 0, 0, 0, 0, time.UTC)
-		}
-		if candidate.Before(end) {
-			return candidate
-		}
-		at = end.In(now.Location())
 	}
 }

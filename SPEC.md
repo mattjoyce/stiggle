@@ -290,7 +290,7 @@ An option can be at any position before `--`. The client reads all that comes af
 3. In a line of `pipe`, a quote at the start of a word or of an option value keeps words together, until the same quote. All other quotes and backslashes are text, as in `can't` and `C:\new`. After `--`, the rest of the line is sent exactly as it is written. The client does not expand variables.
 4. `-h` directly after the command shows the help.
 5. A countdown duration is a positive value such as `90s`, `5m` or `1h30m`. The client sends it as `seconds`. The client sends an RFC 3339 time as `deadline`.
-6. A clock time such as `14:30` gives the next time with that hour and minute in the local time of the client. The client sends that time as `deadline`. If a clock change removes that time today, the client uses the next day that has it. If it occurs two times, the client uses the first occurrence that is still in the future.
+6. A clock time such as `14:30` gives the next time with that hour and minute in the local time of the client. The client sends that time as `deadline`. If a clock change removes that time today, the client uses the next day that has it. If it occurs two times, the client uses only one of them.
 
 Examples:
 
