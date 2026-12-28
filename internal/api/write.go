@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strconv"
@@ -131,17 +132,22 @@ func allowedExample(mux *http.ServeMux, r *http.Request, allow string) string {
 	return writeExamples["PUT "+registerPath]
 }
 
+var errSeen = errors.New("the parameters \"run\" and \"seq\" could not be read; send both from the state that you saw, or omit both")
+
 // removeEndpoint reads the optional parameters run and seq: the state that the
 // user saw.
 func removeEndpoint(remove func(r *http.Request, seen state.Seen) ([]string, error)) http.HandlerFunc {
 	return writeEndpoint(func(r *http.Request, _ *writeBody) ([]string, error) {
-		query := r.URL.Query()
+		query, err := url.ParseQuery(r.URL.RawQuery) // URL.Query drops what it cannot read.
+		if err != nil {
+			return nil, errSeen
+		}
 		if !query.Has("run") && !query.Has("seq") {
 			return remove(r, state.Seen{})
 		}
 		seq, err := strconv.ParseUint(query.Get("seq"), 10, 64)
 		if err != nil || query.Get("run") == "" {
-			return nil, errors.New("the parameters \"run\" and \"seq\" could not be read; send both from the state that you saw, or omit both")
+			return nil, errSeen
 		}
 		return remove(r, state.Seen{Run: query.Get("run"), Seq: seq})
 	})

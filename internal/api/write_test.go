@@ -400,7 +400,7 @@ func TestDeleteOfATabThatWasNotSeen(t *testing.T) {
 				t.Errorf("%s: error %q", path, got.Error)
 			}
 		}
-		for _, query := range []string{"?run=a&seq=x", "?seq=1", "?run=a", "?run=&seq=1", "?seq="} {
+		for _, query := range []string{"?run=a&seq=x", "?seq=1", "?run=a", "?run=&seq=1", "?seq=", "?run=%GG&seq=%GG", "?run=%GG"} {
 			f.send(t, http.MethodDelete, path+query, "", http.StatusBadRequest)
 		}
 	}
