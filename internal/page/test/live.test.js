@@ -19,7 +19,7 @@ async function start(t, each, options = {}) {
   let count = 0;
   const server = createServer((request, response) => {
     if (request.url === '/api/stream') {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Stiggle-Run': 'one' });
+      response.writeHead(200, { 'Content-Type': 'text/event-stream', ...(options.old ? {} : { 'Stiggle-Run': 'one' }) });
       response.write(':\n\n');
       streams.push(response);
     } else {
@@ -119,6 +119,12 @@ test('the events of an earlier server do not go into the state of the next one',
   await until(() => feed.live);
   assert.deepEqual(ids(feed), []);
   assert.deepEqual(seen, [false, true]);
+});
+
+test('the page can follow an older server, which has no run', async (t) => {
+  const { feed } = await start(t, (stream, state) => state(reply(1, [1], Date.now(), undefined).replace('"run":"one",', '')), { old: true });
+  await until(() => feed.live);
+  assert.equal('run' in feed.state, false);
 });
 
 test('a silent server is not live, and the old state stays', async (t) => {

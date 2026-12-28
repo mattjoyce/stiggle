@@ -86,7 +86,8 @@ export function follow(changed, options = {}) {
       stop.signal.throwIfAborted();
       // The server started again between the two requests. The numbers of the
       // events then say nothing about this state.
-      if (reply.run !== run) throw new Error('the server started again');
+      // An older server gives neither.
+      if ((reply.run ?? null) !== run) throw new Error('the server started again');
       // The server read its clock between the request and the reply.
       offset = Date.parse(reply.server_time) - (asked + Date.now()) / 2;
       state = load(feed.state, reply);
