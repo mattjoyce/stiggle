@@ -122,7 +122,7 @@ func (p *plan) keepLimits() {
 	for p.logs > maxWaiting {
 		p.dropLog()
 	}
-	for len(p.steps) > maxWaiting {
+	for len(p.steps)-1 > maxWaiting { // The last step has no event.
 		p.dropEvent(0)
 		p.lostEvents++
 	}

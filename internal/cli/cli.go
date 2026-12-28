@@ -55,7 +55,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// With a different first word, this can be the script of a writer.
 	options, _ := cutText(args)
 	if len(options) > 0 && strings.HasPrefix(options[0], "-") && (at < 0 || !known(args[at])) && asksForServer(options) {
-		_, _ = fmt.Fprintf(stderr, "stiggle: unknown word %.64q before serve. Run 'stiggle -h' for usage.\n", args[0])
+		// This can still be a writer, and perhaps nobody reads its error stream.
+		written := make(chan struct{})
+		go func() {
+			defer close(written)
+			_, _ = fmt.Fprintf(stderr, "stiggle: unknown word %.64q before serve. Run 'stiggle -h' for usage.\n", args[0])
+		}()
+		select {
+		case <-written:
+		case <-time.After(patience):
+		}
 		return 1
 	}
 	return runClient(args, at, process{
@@ -91,7 +100,8 @@ func commandIndex(args []string) int {
 		if !strings.HasPrefix(arg, "-") {
 			return i
 		}
-		if takesValue(arg) {
+		// The next option is not a value. The parser has the same rule.
+		if takesValue(arg) && i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
 			i++
 		}
 	}
@@ -110,9 +120,9 @@ func asksForServer(options []string) bool {
 }
 
 func clientOption(option string) bool {
-	switch strings.TrimLeft(option, "-") {
-	case "tab", "source", "size", "level", "every":
-		return strings.HasPrefix(option, "-")
+	switch option {
+	case "--tab", "--source", "--size", "--level", "--every":
+		return true
 	}
 	return false
 }

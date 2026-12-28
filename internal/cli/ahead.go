@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"sync"
 )
@@ -8,8 +9,10 @@ import (
 // aheadLimit is much more than a loop writes in the time that ahead is for.
 const aheadLimit = 4 << 20
 
-// ahead reads the input of a writer before pipe is ready for it. Only a writer
-// that fills it waits, and only until pipe is ready.
+// ahead reads the input of a writer before pipe is ready for it. A writer that
+// fills it waits until pipe is ready, for patience at most and one time only.
+// To discard lines at that point would lose counts, also when pipe is ready but
+// a file arrives more quickly than pipe can read its lines.
 type ahead struct {
 	mu      sync.Mutex
 	changed *sync.Cond
@@ -21,6 +24,11 @@ func readAhead(in io.Reader) *ahead {
 	a := &ahead{}
 	a.changed = sync.NewCond(&a.mu)
 	go func() {
+		defer func() {
+			if fault := recover(); fault != nil {
+				a.put(nil, fmt.Errorf("internal error: %.200v", fault))
+			}
+		}()
 		part := make([]byte, 32*1024)
 		for {
 			n, err := in.Read(part)

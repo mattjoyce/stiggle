@@ -99,9 +99,17 @@ try {
 
   await click('.remove-log');
   await until('the question', () => page.evaluate(open));
+  // Without a drawing, the question must also close.
+  await page.evaluate(`{
+    const real = window.requestAnimationFrame;
+    window.requestAnimationFrame = (step) => (step.name === 'draw' ? (window.held = step, 0) : real(step));
+    window.release = () => { window.requestAnimationFrame = real; held?.(); };
+  }`);
   server.kill();
   await once(server, 'exit');
-  await until('a lost connection closes the question', () => page.evaluate(`document.body.classList.contains('old') && !${open}`));
+  await until('a lost connection closes the question', () => page.evaluate(`!${open}`));
+  assert.equal(await page.evaluate(`document.body.classList.contains('old')`), false);
+  await page.evaluate('release()');
   await start(base.slice('http://'.length));
   await fill('solo');
   await until('the page is live again', () => page.evaluate(`!document.body.classList.contains('old')`));

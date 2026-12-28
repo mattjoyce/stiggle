@@ -411,11 +411,28 @@ func TestPipeReports(t *testing.T) {
 // The word serve in a mistake of a writer must not stop the script.
 func TestServeInAScript(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"typo", "serve"}, {"typo", "--tab", "x", "serve"}, {"--", "serve"}, {"--tab", "serve", "typo"}, {"--source", "serve"}} {
+	for _, args := range [][]string{{"typo", "serve"}, {"typo", "--tab", "x", "serve"}, {"--", "serve"}, {"--tab", "serve", "typo"}, {"--source", "serve"}, {"---tab", "log", "serve"}, {"--tab", "--", "serve"}} {
 		var out bytes.Buffer
 		if code := Run(args, nil, &out, &out); code != 0 || out.Len() == 0 {
 			t.Errorf("Run(%q) = %d, %q", args, code, out.String())
 		}
+	}
+}
+
+// A supervisor gets exit code 1 also if nobody reads the message.
+func TestServeMistakeNotRead(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	defer close(release)
+	done := make(chan int, 1)
+	go func() { done <- Run([]string{"--bad", "typo", "serve"}, nil, io.Discard, stuck{release}) }()
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Errorf("= %d, want 1", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the command waits for a reader of its message")
 	}
 }
 

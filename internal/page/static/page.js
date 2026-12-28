@@ -16,6 +16,7 @@
 //   view.state  the full state, in the shape of GET /api/state (store.js)
 //   view.tab    the tab to show: one of view.state.tabs, or null
 //   view.notice why view.tab is not the tab of the address, or ''. For tabs.js.
+//   view.stay   true if the address must stay as it is. For tabs.js.
 //   view.live   false if the state is old. The page already shows this.
 //   view.now    the time on the server clock, in ms. Use it for ages, not
 //               Date.now().
@@ -32,6 +33,7 @@ import { createTabs, pick } from './tabs.js';
 import { createWidgets } from './widgets.js';
 
 const DRAW_INTERVAL = 100; // ms
+const LOADED_FOR = 'stiggle-loaded-for';
 
 const byId = (id) => document.getElementById(id);
 const connection = byId('Connection');
@@ -48,6 +50,7 @@ let connected = false;
 
 const feed = follow(() => {
   if (feed.live && !connected) checkProgram();
+  if (!feed.live && connected) removal.disconnected();
   connected = feed.live;
   schedule();
 });
@@ -66,9 +69,9 @@ function schedule() {
 function draw() {
   waiting = false;
   drawn = performance.now();
-  const { tab, notice } = pick(feed.state, location.hash, shown);
+  const { tab, notice, stay } = pick(feed.state, location.hash, shown);
   shown = tab?.name ?? null;
-  const view = { state: feed.state, tab, notice, live: feed.live, now: feed.now() };
+  const view = { state: feed.state, tab, notice, stay, live: feed.live, now: feed.now() };
   let fault = false;
   for (const part of parts) {
     try {
@@ -98,6 +101,14 @@ function showConnection(fault) {
 async function checkProgram() {
   const reply = await fetch('./', { method: 'HEAD', cache: 'no-store' }).catch(() => null);
   const version = reply?.ok && reply.headers.get('ETag');
-  // A proxy can add a mark to the tag.
-  if (version && !version.includes(document.documentElement.dataset.version)) location.reload();
+  // A proxy can add a mark to the tag, or replace it. Then a new load does not
+  // help, so there is only one for each tag.
+  if (!version || version.includes(document.documentElement.dataset.version)) return;
+  try {
+    if (sessionStorage.getItem(LOADED_FOR) === version) return;
+    sessionStorage.setItem(LOADED_FOR, version);
+  } catch {
+    return;
+  }
+  location.reload();
 }

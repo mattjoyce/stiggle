@@ -505,7 +505,7 @@ func TestManyEvents(t *testing.T) {
 		close(release)
 		s.finish(t, true)
 		got := s.commands()
-		if last := got[len(got)-1].Name; last != strconv.Itoa(maxWaiting+499) || len(got) != maxWaiting {
+		if last := got[len(got)-1].Name; last != strconv.Itoa(maxWaiting+499) || len(got) != 1+maxWaiting {
 			t.Errorf("sent %d, last %s", len(got), last)
 		}
 		wantWarnings(t, s.warnings, "too many waited")

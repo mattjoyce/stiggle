@@ -199,14 +199,36 @@ const tests = {
     clean(page);
   },
 
+  async 'a page that was hidden shows the newest values when the user looks at it'() {
+    const page = await show('build.linux');
+    // Chrome gives a hidden page no frame, and all that waited when it is visible.
+    await page.evaluate(`{
+      const real = window.requestAnimationFrame;
+      const held = [];
+      window.requestAnimationFrame = (step) => held.push(step);
+      window.release = () => { window.requestAnimationFrame = real; held.forEach((step) => real(step)); return held.length; };
+    }`);
+    await stopServer();
+    await sleep(300);
+    await startServer(base.slice('http://'.length));
+    await fill();
+    await put('build.linux/reg/files', { type: 'progress', value: 99, total: 200 });
+    await sleep(2500);
+    assert.doesNotMatch(await page.evaluate(text('Registers')), /99 \/ 200/);
+    assert.equal(await page.evaluate('release()'), 1, 'one drawing waits, not one for each change');
+    await until('the newest value shows', async () => (await page.evaluate(text('Registers'))).includes('99 / 200'), 1000);
+    assert.equal(await page.evaluate(live), true);
+  },
+
   async 'an open page loads itself again when the program is different'() {
     let version = '1'.repeat(32);
     let failing = true;
+    let replaced = null;
     const rewrite = ({ url, method, body, headers }) => {
       if (url.endsWith('/api/state')) return null;
       const rest = headers.filter(({ name }) => name.toLowerCase() !== 'etag');
       return {
-        headers: method === 'HEAD' && failing ? rest : [...rest, { name: 'ETag', value: `W/"${version}"` }],
+        headers: method === 'HEAD' && failing ? rest : [...rest, { name: 'ETag', value: replaced ?? `W/"${version}"` }],
         body: body.replace(/data-version="\w*"/, `data-version="${version}"`),
       };
     };
@@ -222,6 +244,14 @@ const tests = {
     await until('the page shows values', () => page.evaluate(live));
     await sleep(500);
     assert.equal(page.loads, 2);
+    // A proxy that replaces the tag must not make the page load for ever.
+    replaced = '"proxy"';
+    await stopServer();
+    await startServer(base.slice('http://'.length));
+    await fill();
+    await until('the page loads one more time', () => page.loads === 3);
+    await sleep(1500);
+    assert.equal(page.loads, 3);
   },
 
   async 'the theme changes with the system, and all text is legible (T19)'() {

@@ -21,6 +21,9 @@ export async function launch() {
   const chrome = spawn(program, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
     '--no-default-browser-check', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--no-proxy-server',
+    // Chrome can decide that a window is covered. Its page is then hidden, and
+    // a hidden page does not draw.
+    '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', 'about:blank',
   ], { stdio: 'ignore' });
   let failed;
@@ -99,6 +102,7 @@ export async function launch() {
       await call('Fetch.enable', { patterns: ['*/api/state', '*/'].map((urlPattern) => ({ urlPattern, requestStage: 'Response' })) });
     }
     await call('Emulation.setDeviceMetricsOverride', { width: 1100, height: 760, deviceScaleFactor: 1, mobile: false });
+    await call('Emulation.setFocusEmulationEnabled', { enabled: true });
     await page.theme(theme);
     await call('Page.navigate', { url });
     await until('the page loads', () => page.loads > 0);

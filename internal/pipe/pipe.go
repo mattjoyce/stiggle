@@ -17,12 +17,13 @@ const (
 	interval = time.Second
 	// lastTries is how long Run continues after the end of the input, or after
 	// the last answer, while the server does not answer.
-	lastTries = 1500 * time.Millisecond
+	lastTries = 1200 * time.Millisecond
 	// The shell of the writer waits for Run. A server that answers slowly gets
 	// this time after the end of the input, first for all, then without the
-	// log lines.
+	// log lines. The caller has 300 ms more to show the messages. The limits
+	// for the writer are thus 1.5 and 10 seconds (SPEC.md 9.3 rule 18).
 	timeForLogs = 5 * time.Second
-	timeForAll  = 10 * time.Second
+	timeForAll  = 9700 * time.Millisecond
 )
 
 // Options are the parts that Run does not know. No function can be nil.

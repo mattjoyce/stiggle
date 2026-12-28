@@ -305,12 +305,12 @@ stiggle end
 10. The update of rule 9 is not recorded, so a new start is shown at once. `--every` can skip the last `counter` value of a loop. After the loop, send that value again without the option.
 11. The command `stiggle pipe` reads commands from the standard input stream, one command on each line, without the word `stiggle`. It uses one connection. It sends all log lines. Use it for loops with many steps.
 12. `pipe` sends a maximum of one update each second for each `progress`, `counter` and `text` register. It holds the newest value and sends it when that second ends, also when no more input arrives.
-13. `pipe` combines the held commands of one `counter` into one command with the same result. It does not lose an `inc`.
+13. `pipe` combines the held commands of one `counter` into one command with the same result. It does not lose an `inc`. The result is exact for whole numbers up to 2^53.
 14. `pipe` sends all held values before it sends a `status`, `timer`, `countdown`, `end` or `rm` command, and at the end of the input.
-15. `pipe` always continues to read its input, also after a fault in Stiggle. While the server does not answer, `pipe` tries again one time each second and holds all that waits. While the work directory does not answer, `pipe` keeps 4 MiB of the input.
+15. `pipe` always continues to read its input, also after a fault in Stiggle. While the server does not answer, `pipe` tries again one time each second and holds all that waits. While the work directory does not answer, `pipe` keeps 4 MiB of the input. A writer that sends more waits a maximum of 1.5 seconds, one time only.
 16. A new `status` replaces an older one of the same register that waits. The same rule applies to `rm` and `end`.
 17. `pipe` holds a maximum of 1024 log lines, 1024 values and 1024 commands of rule 14. Above that, it discards the oldest log lines or commands and writes a warning.
-18. After the end of the input, `pipe` sends all that waits, for a maximum of 5 seconds. Then it discards the log lines and sends the others for 5 more seconds. A command on its way does not make this time longer. If the server does not answer, `pipe` ends in 1.5 seconds.
+18. After the end of the input, `pipe` sends all that waits, for a maximum of 5 seconds. Then it discards the log lines and sends the others for 5 more seconds. A log line that is on its way at the end of its 5 seconds can finish. The limits of 10 and 1.5 seconds include the time for messages. If the server does not answer, `pipe` ends in 1.5 seconds.
 19. `pipe` does not do a `rm` on a last line that has no line end. The writer was perhaps stopped in the middle of a name.
 
 ## 10. Page
@@ -392,7 +392,7 @@ This section is part of rung R6. Before that, the server stores the `size` field
 ### 10.7 Links and removal
 
 1. The address `/#name` opens the tab with that exact name. Example: `/#a.b` opens tab `b` in group `a`.
-2. If there is no tab with that name, the address opens the group with that name.
+2. If there is no tab with that name, the address opens the group with that name. The address stays, and the page shows the tab if it comes.
 3. The address `/#group/` always opens the group. The `all` item uses this address.
 4. The user can remove a register, the log of a tab, or a full tab from the page.
 5. A group disappears when its last tab is removed. If the user looks at a tab that is removed, the page shows the tab beside it.
@@ -625,5 +625,7 @@ Contents: section 11.
 | 53 | When does the page show an estimate? | Only when it can calculate one. A false estimate is worse than none. The estimate is too short while the total continues to increase. |
 | 54 | What does the page do when its tab is missing after a restart? | It keeps the address, says that the tab is not found and shows it when it comes back. Only an event that removes the tab moves the user to the tab beside it. |
 | 55 | Does a selection of the current group add an entry for Back? | Yes, one that shows no change. This is satisfactory until R6 gives the address of a group its own view. |
+| 56 | Why does `pipe` not discard input that it cannot keep while it starts? | That would lose counts. The wait is not longer than the limit of all other commands. |
+| 57 | Can the sum of a counter depend on the sequence of its `inc` commands? | Only above 2^53 or with fractions, in the last digits. The server uses the same type of number, so the limit is not new. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 55 are from 2026-12-28.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 57 are from 2026-12-28.

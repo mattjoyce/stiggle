@@ -52,7 +52,14 @@ test('removal goes to the next or previous tab in the group, then to a nearby gr
 
 test('a tab that is only missing keeps its address, and comes back (T8)', () => {
   const state = (...names) => ({ tabs: list(...names), removed: [] });
-  assert.deepEqual(choose(state(), '#job.two', 'job.two'), { tab: null, notice: 'Tab or group not found' });
-  assert.deepEqual(choose(state('a'), '#job.two', 'job.two'), { tab: { name: 'a' }, notice: 'Tab or group not found' });
-  assert.deepEqual(choose(state('a', 'job.two'), '#job.two', 'a'), { tab: { name: 'job.two' }, notice: '' });
+  assert.deepEqual(choose(state(), '#job.two', 'job.two'), { tab: null, notice: 'Tab or group not found', stay: true });
+  assert.deepEqual(choose(state('a'), '#job.two', 'job.two'), { tab: { name: 'a' }, notice: 'Tab or group not found', stay: true });
+  assert.deepEqual(choose(state('a', 'job.two'), '#job.two', 'a'), { tab: { name: 'job.two' }, notice: '', stay: false });
+});
+
+test('an address without a slash waits for the tab, also when its group exists', () => {
+  const state = (...names) => ({ tabs: list(...names), removed: [] });
+  assert.deepEqual(choose(state('a.b'), '#a', 'a'), { tab: { name: 'a.b' }, notice: '', stay: true });
+  assert.deepEqual(choose(state('a.a', 'a.b'), '#a', 'a.b'), { tab: { name: 'a.b' }, notice: '', stay: true });
+  assert.deepEqual(choose(state('a', 'a.b'), '#a', 'a.b'), { tab: { name: 'a' }, notice: '', stay: false });
 });

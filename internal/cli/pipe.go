@@ -49,7 +49,7 @@ func (p process) setUpPipe(args []string) *pipeSetup {
 // that, the next write of the writer would fail or would wait.
 func runPipe(args []string, p process) (ok bool) {
 	messages := newMessages(p.stderr)
-	defer messages.flush(flushTime)
+	defer messages.flush()
 	p.stderr = messages
 	defer func() {
 		if fault := recover(); fault != nil {
@@ -147,7 +147,8 @@ func (p process) pipeLine(line string, place where.Place) (update.Command, error
 
 func drain(in io.Reader) { _, _ = io.Copy(io.Discard, in) }
 
-// flushTime is how long pipe waits at its end for its messages to be read.
+// flushTime is how long pipe waits at its end for all its messages to be read.
+// The time limits of package pipe leave room for it.
 const flushTime = 300 * time.Millisecond
 
 // maxMessages limits what pipe writes. A loop with a mistake makes the same
@@ -162,6 +163,7 @@ const endOfMessages = ""
 type messages struct {
 	queue chan message
 	done  chan struct{}
+	end   time.Time // Refer to left.
 }
 
 type message struct {
@@ -206,13 +208,13 @@ func (m *messages) Write(p []byte) (int, error) {
 func (m *messages) last(text string) {
 	select {
 	case m.queue <- message{"stiggle: " + text + "\n", true}:
-	case <-time.After(flushTime / 10):
+	case <-time.After(m.left()):
 	}
 }
 
 // flush waits a short time for the messages that are in the queue.
-func (m *messages) flush(limit time.Duration) {
-	timeout := time.After(limit)
+func (m *messages) flush() {
+	timeout := time.After(m.left())
 	select {
 	case m.queue <- message{text: endOfMessages}:
 	case <-timeout:
@@ -222,4 +224,13 @@ func (m *messages) flush(limit time.Duration) {
 	case <-m.done:
 	case <-timeout:
 	}
+}
+
+// left gives what is left of flushTime. The first call starts it. Only the
+// goroutine that ends pipe calls it.
+func (m *messages) left() time.Duration {
+	if m.end.IsZero() {
+		m.end = time.Now().Add(flushTime)
+	}
+	return time.Until(m.end)
 }

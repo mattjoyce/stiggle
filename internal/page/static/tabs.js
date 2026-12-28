@@ -32,27 +32,31 @@ function neighbour(tabs, shown) {
   return choices.find((tab) => tab.name >= shown) ?? choices.at(-1) ?? null;
 }
 
-// pick gives { tab, notice }: the tab to show or null, and why it is not the tab
-// of the address. With a notice, the address stays, and the page waits for that
+// pick gives { tab, notice, stay }: the tab to show or null, why it is not the
+// tab of the address, and if the address must stay because the page waits for its
 // tab. state is from store.js, with its tabs in name order. hash can be any
 // text. shown is a name or null.
 export function pick({ tabs, removed }, hash, shown) {
   const nearest = () => tabs.find((tab) => tab.name === shown) ?? neighbour(tabs, shown);
 
-  if (!hash || hash === '#') return { tab: nearest(), notice: '' };
+  if (!hash || hash === '#') return { tab: nearest(), notice: '', stay: false };
   const target = readAddress(hash);
-  if (!target) return { tab: nearest(), notice: 'Invalid address' };
+  if (!target) return { tab: nearest(), notice: 'Invalid address', stay: true };
 
   if (!target.group) {
     const exact = tabs.find((tab) => tab.name === target.name);
-    if (exact) return { tab: exact, notice: '' };
-    if (target.name === shown && removed.includes(shown)) return { tab: nearest(), notice: '' };
+    if (exact) return { tab: exact, notice: '', stay: false };
+    if (target.name === shown && removed.includes(shown)) return { tab: nearest(), notice: '', stay: false };
   }
 
   const members = tabs.filter((tab) => groupOf(tab.name) === target.name);
-  if (members.some((tab) => tab.name !== target.name)) return { tab: members[0], notice: '' };
+  if (members.some((tab) => tab.name !== target.name)) {
+    // Without the slash, a tab with that exact name can still come (back).
+    if (target.group) return { tab: members[0], notice: '', stay: false };
+    return { tab: members.find((tab) => tab.name === shown) ?? members[0], notice: '', stay: true };
+  }
 
-  return { tab: nearest(), notice: 'Tab or group not found' };
+  return { tab: nearest(), notice: 'Tab or group not found', stay: true };
 }
 
 function linksIn(row) {
@@ -79,7 +83,7 @@ function linksIn(row) {
 function isVisible(row, link) {
   const edge = row.getBoundingClientRect();
   const box = link.getBoundingClientRect();
-  return box.right > edge.left && box.left < edge.right;
+  return box.left >= edge.left - 1 && box.right <= edge.right + 1;
 }
 
 function show(row, link) {
@@ -121,7 +125,7 @@ export function createTabs(strip) {
       const selected = view.tab?.name ?? null;
       const hash = location.hash;
       setText(status, view.live ? view.notice : ''); // Old values cannot tell what exists.
-      if (!view.notice) {
+      if (!view.stay) {
         // Keep the tab when an earlier tab arrives. Keep Back for user clicks.
         const next = selected === null ? '' : address(selected);
         if (next !== hash) history.replaceState(history.state, '', next || location.pathname + location.search);
@@ -130,7 +134,7 @@ export function createTabs(strip) {
       if (shown === selected && tabs.length === names.length &&
           tabs.every((tab, i) => tab.name === names[i])) return;
       // A change of the list must not scroll away from the place of the user:
-      // the link with the focus, or else the current tab if it is visible.
+      // the link with the focus, or else the current tab, if all of it is visible.
       const moved = shown !== selected;
       const stays = rows.map((row) => [document.activeElement, currentIn(row)]
         .find((link) => row.contains(link) && isVisible(row, link)));

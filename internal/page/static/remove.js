@@ -28,7 +28,6 @@ export function createRemoval(tools) {
 
   let tab = null;
   let path = null; // What the dialog removes, or null if it only shows a fault.
-  let live = false;
 
   function ask(label, text, target) {
     path = target;
@@ -60,7 +59,7 @@ export function createRemoval(tools) {
     ask(`Remove tab ${tab.name}?`, `This removes ${count} ${count === 1 ? 'register' : 'registers'} and the log. You cannot undo it. A writer that continues makes the tab again.`, address(tab.name));
   });
   confirm.addEventListener('click', async () => {
-    if (!live) return;
+    if (path === null) return;
     confirm.disabled = true; // Two clicks are one removal.
     if (await remove(path)) dialog.open = false;
   });
@@ -71,12 +70,16 @@ export function createRemoval(tools) {
       if (touch.matches) ask(`Remove ${name}?`, 'You cannot undo it. The next update makes it again.', target);
       else remove(target);
     },
+    // After a connection is lost, the same name can be a new thing, so a question
+    // is no longer valid. Call this at once: a drawing comes too late. A removal
+    // that is on its way continues, and tells its result.
+    disconnected() {
+      if (!dialog.open || path === null || confirm.disabled) return;
+      path = null;
+      dialog.open = false;
+    },
     update(view) {
       tab = view.tab;
-      live = view.live;
-      // After a connection is lost, the same name can be a new thing. A removal
-      // that is on its way continues, and tells its result.
-      if (!live && dialog.open && path !== null && !confirm.disabled) dialog.open = false;
       const name = tab?.name ?? '';
       clear.show(tab !== null && view.live && tab.log.length > 0, `Remove the log of ${name}`);
       drop.show(tab !== null && view.live, `Remove tab ${name}`);
