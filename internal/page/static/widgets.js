@@ -100,7 +100,7 @@ export function createWidgets(pane, remove, redraw) {
       clearTimeout(tick);
       // The page also draws each second. That can be on either side of the second
       // of a clock, and show the same value two times.
-      if (next - view.now < 1000) tick = setTimeout(redraw, Math.ceil(next - view.now));
+      if (next - view.now <= 1000) tick = setTimeout(redraw, Math.ceil(next - view.now));
       // Measure after all changes, so that the browser makes one layout. The
       // open cell shows all of its text, so it stays as it is.
       for (const cell of grid.children) {
