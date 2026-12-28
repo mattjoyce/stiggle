@@ -179,7 +179,7 @@ Optional fields in a register update: `source`, `size` (refer to section 10.4).
 5. The reply to a rejected update has code 400 and the body `{"ok": false, "error": "...", "example": "..."}`. The example shows a correct request.
 6. The maximum length of a request body is 64 KiB. The server rejects a longer body.
 7. The removal of an item that does not exist is accepted and the reply contains a warning.
-8. A removal can have the parameters `run` and `seq`, for example `DELETE /api/tabs/anam.ingest?run=K7Q2M5&seq=1042`. They are the `run` and the `seq` of the state that the user saw. If the tab was made after that state, or the server started again after it, the server removes nothing. The code is 409 and the body is the same as in rule 5. The page always sends both. If only one is there, the code is 400.
+8. A removal can have the parameters `run` and `seq`, for example `DELETE /api/tabs/anam.ingest?run=K7Q2M5&seq=1042`. They are the `run` and the `seq` of the state that the user saw. If the tab exists, but was made after that state, or the server started again after it, the server removes nothing. The code is 409 and the body is the same as in rule 5. The page always sends both. If only one is there, the code is 400.
 
 ### 8.3 State
 
@@ -230,7 +230,7 @@ Tabs and sources are in the sequence of their names. Registers are in the sequen
 
 ### 8.4 Stream
 
-1. Each event has a sequence number `seq`. The number increases by 1 for each event. When the server starts, the number starts again. The state contains `run`, a random text that is different after each start.
+1. Each event has a sequence number `seq`. The number increases by 1 for each event. When the server starts, the number starts again. The state contains `run`, a random text that is different after each start. The reply of the stream has the same text in the header `Stiggle-Run`. If the two are different, the page connects again.
 2. Event kinds: `register`, `register_removed`, `log`, `log_cleared`, `source`, `tab_removed`.
 3. A `register` event contains the full register object. A `log` event contains the full log line. Each event contains the tab name.
 4. If the page finds a missing sequence number, or connects again, it gets the full state again.
@@ -464,7 +464,7 @@ Storage:
 8. Samples are not stored.
 9. If the server cannot read and write the database when it starts, it does not start. The error gives the path and tells the user what to do. The server does not change the data of a file that is not a Stiggle database, or that is from a newer version. SQLite can put an empty `-wal` file and a `-shm` file beside it.
 10. If a write fails later, the server continues and accepts updates. It writes a message and tries again each 2 seconds. The next write that operates stores all that is missing. The server repeats the same message each 10 minutes.
-11. While a server operates, no other program can open its database. After a write that failed, the database is free until the next try. If another server used it in that time, the first server does not write to it again, and does not change its files. It continues to accept updates and its message tells the user what to do.
+11. While a server operates, no other program can open its database. After a write that failed, the database is free until the next try. If another server used it in that time, the first server does not write to it again. It continues to accept updates and its message tells the user what to do.
 12. A server that is killed, or that loses its power, loses the changes of approximately the last 2 seconds.
 13. When the server stops, it waits a maximum of 3 seconds for the last write. If that write fails, the exit code is 1.
 

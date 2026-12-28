@@ -70,6 +70,9 @@ func readEncode(body *bytes.Buffer, value any) error {
 	return encoder.Encode(value)
 }
 
+// runHeader tells the page if the events and the state are from the same server.
+const runHeader = "Stiggle-Run"
+
 // streamEvents sends changes as server-sent events until the client goes away,
 // the subscription ends or a write takes too long.
 func streamEvents(w http.ResponseWriter, r *http.Request, h *hub.Hub, timing streamTiming) {
@@ -84,6 +87,7 @@ func streamEvents(w http.ResponseWriter, r *http.Request, h *hub.Hub, timing str
 
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream")
+	header.Set(runHeader, h.Run())
 	header.Set("Cache-Control", "no-store")
 	header.Set("X-Content-Type-Options", "nosniff")
 	// A write deadline stays on the connection, so do not use it again.

@@ -8,8 +8,8 @@ import { follow } from '../static/live.js';
 const log = (seq) => ({ seq, kind: 'log', tab: 'a', log: { id: seq, text: `line ${seq}` } });
 const message = (event) => `event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`;
 const lines = (...ids) => ids.map((id) => log(id).log);
-const reply = (seq, ids, time = Date.now()) => JSON.stringify({
-  seq, server_time: new Date(time).toISOString(), stale_seconds: 600, tabs: [{ name: 'a', sources: [], registers: [], log: lines(...ids) }],
+const reply = (seq, ids, time = Date.now(), run = 'one') => JSON.stringify({
+  run, seq, server_time: new Date(time).toISOString(), stale_seconds: 600, tabs: [{ name: 'a', sources: [], registers: [], log: lines(...ids) }],
 });
 
 // start gives the feed of a server. each(stream, state, number) is called for
@@ -19,7 +19,7 @@ async function start(t, each, options = {}) {
   let count = 0;
   const server = createServer((request, response) => {
     if (request.url === '/api/stream') {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Stiggle-Run': 'one' });
       response.write(':\n\n');
       streams.push(response);
     } else {
@@ -105,6 +105,20 @@ test('after the server starts again, a lower sequence number is correct', async 
   await until(() => feed.state.seq === 1);
   assert.deepEqual(ids(feed), [1]);
   assert.equal(feed.live, true);
+});
+
+test('the events of an earlier server do not go into the state of the next one', async (t) => {
+  const { feed, seen } = await start(t, (stream, state, number) => {
+    if (number === 1) {
+      stream.write(message(log(1)) + message(log(2)));
+      setTimeout(() => state(reply(0, [], Date.now(), 'two')), 20);
+    } else {
+      state(reply(0, []));
+    }
+  });
+  await until(() => feed.live);
+  assert.deepEqual(ids(feed), []);
+  assert.deepEqual(seen, [false, true]);
 });
 
 test('a silent server is not live, and the old state stays', async (t) => {

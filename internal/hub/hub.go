@@ -104,6 +104,9 @@ func (h *Hub) Snapshot() state.Snapshot {
 	return h.core.Snapshot(time.Now())
 }
 
+// Run is the Run of each Snapshot. It never changes.
+func (h *Hub) Run() string { return h.core.Run }
+
 // TabNames gives the names of all tabs in sequence. It is never nil.
 func (h *Hub) TabNames() []string {
 	h.mu.Lock()

@@ -80,10 +80,13 @@ export function follow(changed, options = {}) {
       feed.since = null;
       changed();
     };
-    const begin = async () => {
+    const begin = async (run) => {
       const asked = Date.now();
       const reply = await (await get('api/state', stop.signal)).json();
       stop.signal.throwIfAborted();
+      // The server started again between the two requests. The numbers of the
+      // events then say nothing about this state.
+      if (reply.run !== run) throw new Error('the server started again');
       // The server read its clock between the request and the reply.
       offset = Date.parse(reply.server_time) - (asked + Date.now()) / 2;
       state = load(feed.state, reply);
@@ -97,7 +100,7 @@ export function follow(changed, options = {}) {
       // ask for after that, plus the events, has no gap.
       const stream = await get('api/stream', stop.signal);
       heard();
-      begin().catch((err) => stop.abort(err));
+      begin(stream.headers.get('Stiggle-Run')).catch((err) => stop.abort(err));
       for await (const event of events(stream.body, heard)) {
         if (state) {
           take(event);

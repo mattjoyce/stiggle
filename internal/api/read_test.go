@@ -94,6 +94,9 @@ func (s *readServer) open(t *testing.T) (*http.Response, *bufio.Reader) {
 	ctx, cancel := context.WithTimeout(t.Context(), readPatience)
 	t.Cleanup(cancel)
 	response := s.request(ctx, t, http.MethodGet, "/api/stream")
+	if got := response.Header.Get("Stiggle-Run"); got == "" || got != s.hub.Snapshot().Run {
+		t.Errorf("the run of the stream is %q", got)
+	}
 	return response, bufio.NewReader(response.Body)
 }
 
