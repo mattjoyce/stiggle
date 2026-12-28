@@ -57,13 +57,13 @@ func New(h *hub.Hub) http.Handler {
 		}
 		return h.End(r.PathValue("tab"), source)
 	}))
-	mux.HandleFunc("DELETE "+registerPath, removeEndpoint(func(r *http.Request, seen uint64) ([]string, error) {
+	mux.HandleFunc("DELETE "+registerPath, removeEndpoint(func(r *http.Request, seen state.Seen) ([]string, error) {
 		return h.RemoveRegister(r.PathValue("tab"), r.PathValue("name"), seen)
 	}))
-	mux.HandleFunc("DELETE "+logPath, removeEndpoint(func(r *http.Request, seen uint64) ([]string, error) {
+	mux.HandleFunc("DELETE "+logPath, removeEndpoint(func(r *http.Request, seen state.Seen) ([]string, error) {
 		return h.ClearLog(r.PathValue("tab"), seen)
 	}))
-	mux.HandleFunc("DELETE "+tabPath, removeEndpoint(func(r *http.Request, seen uint64) ([]string, error) {
+	mux.HandleFunc("DELETE "+tabPath, removeEndpoint(func(r *http.Request, seen state.Seen) ([]string, error) {
 		return h.RemoveTab(r.PathValue("tab"), seen)
 	}))
 	registerReads(mux, h)
@@ -131,17 +131,19 @@ func allowedExample(mux *http.ServeMux, r *http.Request, allow string) string {
 	return writeExamples["PUT "+registerPath]
 }
 
-// removeEndpoint reads the optional parameter seq: the state that the user saw.
-func removeEndpoint(remove func(r *http.Request, seen uint64) ([]string, error)) http.HandlerFunc {
+// removeEndpoint reads the optional parameters run and seq: the state that the
+// user saw.
+func removeEndpoint(remove func(r *http.Request, seen state.Seen) ([]string, error)) http.HandlerFunc {
 	return writeEndpoint(func(r *http.Request, _ *writeBody) ([]string, error) {
-		var seen uint64
-		if text := r.URL.Query().Get("seq"); text != "" {
-			var err error
-			if seen, err = strconv.ParseUint(text, 10, 64); err != nil {
-				return nil, errors.New("the parameter \"seq\" could not be read; send the \"seq\" of the state that you saw, or omit it")
-			}
+		query := r.URL.Query()
+		if !query.Has("run") && !query.Has("seq") {
+			return remove(r, state.Seen{})
 		}
-		return remove(r, seen)
+		seq, err := strconv.ParseUint(query.Get("seq"), 10, 64)
+		if err != nil || query.Get("run") == "" {
+			return nil, errors.New("the parameters \"run\" and \"seq\" could not be read; send both from the state that you saw, or omit both")
+		}
+		return remove(r, state.Seen{Run: query.Get("run"), Seq: seq})
 	})
 }
 

@@ -184,7 +184,7 @@ func TestReadEmpty(t *testing.T) {
 	if _, err := s.hub.Log("a", state.LogInput{Source: "s"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.hub.ClearLog("a", 0); err != nil {
+	if _, err := s.hub.ClearLog("a", state.Seen{}); err != nil {
 		t.Fatal(err)
 	}
 	_, body = s.get(t, "/api/state")
@@ -219,7 +219,7 @@ func TestReadStateShape(t *testing.T) {
 	readHeaders(t, response, http.StatusOK, "application/json")
 	times := regexp.MustCompile(`"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z"`)
 	const source = `"source":"ingest-agent","updated":T,`
-	want := `{"seq":SEQ,"server_time":T,"stale_seconds":600,"tabs":[` +
+	want := `{"run":"RUN","seq":SEQ,"server_time":T,"stale_seconds":600,"tabs":[` +
 		`{"name":"anam.ingest","sources":[{"name":"ingest-agent","last_seen":T,"ended":false}],"registers":[` +
 		`{"name":"files","type":"progress","order":1,"size":null,` + source + `"value":{"value":40,"total":200},"samples":[[T,40]]},` +
 		`{"name":"errors","type":"counter","order":2,"size":"wide",` + source + `"value":{"value":3},"samples":[[T,3]]},` +
@@ -228,7 +228,8 @@ func TestReadStateShape(t *testing.T) {
 		`"log":[{"id":1,"time":T,"source":"ingest-agent","level":"info","text":"Parsed <batch> 4"}]},` +
 		`{"name":"zed","sources":[{"name":"s","last_seen":T,"ended":false}],"registers":[` +
 		`{"name":"n","type":"counter","order":1,"size":null,"source":"s","updated":T,"value":{"value":0},"samples":[[T,0]]}],"log":[]}]}` + "\n"
-	want = strings.Replace(want, "SEQ", fmt.Sprint(s.hub.Snapshot().Seq), 1)
+	now := s.hub.Snapshot()
+	want = strings.NewReplacer("RUN", now.Run, "SEQ", fmt.Sprint(now.Seq)).Replace(want)
 	if got := times.ReplaceAllString(body, "T"); got != want {
 		t.Errorf("state =\n%s\nwant\n%s", got, want)
 	}
@@ -258,13 +259,13 @@ func TestStreamEvents(t *testing.T) {
 	if _, err := s.hub.Log("t", state.LogInput{Source: "s", Text: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.hub.ClearLog("t", 0); err != nil {
+	if _, err := s.hub.ClearLog("t", state.Seen{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.hub.RemoveRegister("t", "r", 0); err != nil {
+	if _, err := s.hub.RemoveRegister("t", "r", state.Seen{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.hub.RemoveTab("t", 0); err != nil {
+	if _, err := s.hub.RemoveTab("t", state.Seen{}); err != nil {
 		t.Fatal(err)
 	}
 	var kinds []any
@@ -373,11 +374,11 @@ func TestStreamThenStateMissesNothing(t *testing.T) {
 				case i%10 == 3:
 					_, err = s.hub.Log(tab, state.LogInput{Source: source, Text: fmt.Sprint(i)})
 				case i%17 == 5:
-					_, err = s.hub.RemoveRegister(tab, "r1", 0)
+					_, err = s.hub.RemoveRegister(tab, "r1", state.Seen{})
 				case w == 0 && i == 25:
-					_, err = s.hub.ClearLog(tab, 0)
+					_, err = s.hub.ClearLog(tab, state.Seen{})
 				case w == 1 && i == 45:
-					_, err = s.hub.RemoveTab(tab, 0)
+					_, err = s.hub.RemoveTab(tab, state.Seen{})
 				}
 				if err != nil {
 					t.Error(err)

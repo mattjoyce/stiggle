@@ -27,7 +27,7 @@ export function createRemoval(tools) {
   document.body.append(dialog);
 
   let tab = null;
-  let seq = 0; // Of the state that the user sees.
+  let state = null; // What the user sees.
   let ready = false; // false from invalidate to the next drawing
   let path = null; // What the dialog removes, or null if it only shows a fault.
   let owner = null; // The name of the tab that path is in.
@@ -47,7 +47,7 @@ export function createRemoval(tools) {
     try {
       const reply = await fetch(target, { method: 'DELETE', signal: AbortSignal.timeout(TIME) });
       if (reply.status === 409) {
-        ask('Not removed', 'The tab was removed and made again, so this is a new one. Look at it before you remove it.', null);
+        ask('Not removed', 'The tab was removed and made again, or the server started again. Look at the tab before you remove it.', null);
         return false;
       }
       if (!reply.ok) throw new Error(`the server replied with code ${reply.status}`);
@@ -58,9 +58,9 @@ export function createRemoval(tools) {
     }
   }
 
-  // The server refuses the removal if the tab is newer than this state. The page
+  // The server refuses the removal if the tab is perhaps not the one in this state. The page
   // cannot know that: the event can still be on its way.
-  const saw = () => `?seq=${seq}`;
+  const saw = () => `?run=${encodeURIComponent(state.run)}&seq=${state.seq}`;
 
   clear.button.addEventListener('click', () => {
     if (!ready) return;
@@ -99,7 +99,7 @@ export function createRemoval(tools) {
     },
     update(view) {
       tab = view.tab;
-      seq = view.state.seq;
+      state = view.state;
       ready = view.live;
       const name = tab?.name ?? '';
       clear.show(tab !== null && view.live && tab.log.length > 0, `Remove the log of ${name}`);

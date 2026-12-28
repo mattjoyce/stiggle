@@ -141,7 +141,7 @@ func TestSnapshotShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"seq":10,"server_time":"2026-12-26T11:00:02Z","stale_seconds":600,"tabs":[
+	want := `{"run":"","seq":10,"server_time":"2026-12-26T11:00:02Z","stale_seconds":600,"tabs":[
 {"name":"a","sources":[{"name":"a","last_seen":"2026-12-26T11:00:01Z","ended":false}],
 "registers":[{"name":"note","type":"text","order":1,"size":null,"source":"a","updated":"2026-12-26T11:00:01Z","value":{"value":"\u003cb\u003e"},"samples":[]}],
 "log":[]},
@@ -158,7 +158,7 @@ func TestSnapshotShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "empty", string(empty), `{"seq":0,"server_time":"2026-12-26T11:00:00Z","stale_seconds":1,"tabs":[]}`)
+	equal(t, "empty", string(empty), `{"run":"","seq":0,"server_time":"2026-12-26T11:00:00Z","stale_seconds":1,"tabs":[]}`)
 	if New(0).TabNames() == nil {
 		t.Error("TabNames is nil; it must encode as []")
 	}
@@ -169,9 +169,9 @@ func TestEventShapes(t *testing.T) {
 	f := newFixture(t)
 	f.put(0, "r", SetText{Value: "v"})()
 	f.log(0, "line")()
-	f.ok(f.core.RemoveRegister(at(0), "t", "r", 0))()
-	f.ok(f.core.ClearLog(at(0), "t", 0))()
-	f.ok(f.core.RemoveTab(at(0), "t", 0))()
+	f.ok(f.core.RemoveRegister(at(0), "t", "r", Seen{}))()
+	f.ok(f.core.ClearLog(at(0), "t", Seen{}))()
+	f.ok(f.core.RemoveTab(at(0), "t", Seen{}))()
 	want := []string{
 		`{"seq":1,"kind":"register","tab":"t","register":{"name":"r","type":"text","order":1,"size":null,"source":"s","updated":"2026-12-26T11:00:00Z","value":{"value":"v"},"samples":[]}}`,
 		`{"seq":2,"kind":"source","tab":"t","source":{"name":"s","last_seen":"2026-12-26T11:00:00Z","ended":false}}`,
@@ -273,10 +273,10 @@ func TestRejectedUpdatesChangeNothing(t *testing.T) {
 	f.rejected(f.core.Log(at(time.Hour), "t", LogInput{Source: "é"}))
 	f.rejected(f.core.End(at(time.Hour), "", "s"))
 	f.rejected(f.core.End(at(time.Hour), "t", "é"))
-	f.rejected(f.core.RemoveRegister(at(time.Hour), "", "r", 0))
-	f.rejected(f.core.RemoveRegister(at(time.Hour), "t", "", 0))
-	f.rejected(f.core.ClearLog(at(time.Hour), "", 0))
-	f.rejected(f.core.RemoveTab(at(time.Hour), "", 0))
+	f.rejected(f.core.RemoveRegister(at(time.Hour), "", "r", Seen{}))
+	f.rejected(f.core.RemoveRegister(at(time.Hour), "t", "", Seen{}))
+	f.rejected(f.core.ClearLog(at(time.Hour), "", Seen{}))
+	f.rejected(f.core.RemoveTab(at(time.Hour), "", Seen{}))
 	equal(t, "state", f.core.Snapshot(start), before)
 }
 
@@ -286,7 +286,7 @@ func TestCorrectedNamesAreOneRegister(t *testing.T) {
 	f.ok(f.core.Put(at(0), "My Tab", "My_Reg", Update{Source: "Me", Input: IncCounter{}}))(`"my-tab"`, `"my-reg"`, `"me"`)
 	f.ok(f.core.Put(at(0), "my-tab", "my-reg", Update{Source: "me", Input: IncCounter{}}))()
 	equal(t, "value", f.tab("my-tab").Registers[0].Value, Value(Counter{2}))
-	f.ok(f.core.RemoveRegister(at(0), "My Tab", "My Reg", 0))(`"my-tab"`, `"my-reg"`)
+	f.ok(f.core.RemoveRegister(at(0), "My Tab", "My Reg", Seen{}))(`"my-tab"`, `"my-reg"`)
 	equal(t, "registers", len(f.tab("my-tab").Registers), 0)
 }
 
@@ -501,7 +501,7 @@ func TestClearLogKeepsTheDiscardedCount(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.flood(0, 1)
-	f.ok(f.core.ClearLog(at(0), "t", 0))()
+	f.ok(f.core.ClearLog(at(0), "t", Seen{}))()
 	equal(t, "log", len(f.tab("t").Log), 0)
 	f.tick(time.Second)
 	equal(t, "log", len(f.tab("t").Log), 1)
@@ -564,7 +564,7 @@ func TestRemoveRegisterWhileAnEventIsPending(t *testing.T) {
 	f.put(0, "q", SetText{})()
 	f.put(0, "r", SetCounter{Value: 2})()
 	f.take()
-	f.ok(f.core.RemoveRegister(at(1), "t", "r", 0))()
+	f.ok(f.core.RemoveRegister(at(1), "t", "r", Seen{}))()
 	equal(t, "removed", f.take(), []string{"register_removed t r"})
 	f.tick(eventInterval)
 	equal(t, "no event for a removed register", f.take(), []string{})
@@ -574,8 +574,8 @@ func TestRemoveRegisterWhileAnEventIsPending(t *testing.T) {
 	r := f.register("r")
 	equal(t, "a new order", r.Order, uint64(3))
 	equal(t, "samples", len(r.Samples), 1)
-	f.ok(f.core.RemoveRegister(at(time.Second), "t", "no", 0))(`no register "no"`)
-	f.ok(f.core.RemoveRegister(at(time.Second), "no", "r", 0))(`no tab "no"`)
+	f.ok(f.core.RemoveRegister(at(time.Second), "t", "no", Seen{}))(`no register "no"`)
+	f.ok(f.core.RemoveRegister(at(time.Second), "no", "r", Seen{}))(`no tab "no"`)
 }
 
 func TestRemoveTabWithPendingWork(t *testing.T) {
@@ -585,7 +585,7 @@ func TestRemoveTabWithPendingWork(t *testing.T) {
 	f.put(0, "r", SetCounter{Value: 1})()
 	f.put(0, "r", SetCounter{Value: 2})()
 	f.take()
-	f.ok(f.core.RemoveTab(at(1), "t", 0))()
+	f.ok(f.core.RemoveTab(at(1), "t", Seen{}))()
 	equal(t, "removed", f.take(), []string{"tab_removed t"})
 	f.tick(time.Second)
 	equal(t, "no more events", f.take(), []string{})
@@ -604,11 +604,11 @@ func TestRemoveTabWithPendingWork(t *testing.T) {
 func TestRemovalOfNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.ok(f.core.RemoveTab(at(0), "t", 0))(`no tab "t"`)
-	f.ok(f.core.ClearLog(at(0), "t", 0))(`no tab "t"`)
+	f.ok(f.core.RemoveTab(at(0), "t", Seen{}))(`no tab "t"`)
+	f.ok(f.core.ClearLog(at(0), "t", Seen{}))(`no tab "t"`)
 	f.put(0, "r", SetText{})()
 	f.take()
-	f.ok(f.core.ClearLog(at(0), "t", 0))()
+	f.ok(f.core.ClearLog(at(0), "t", Seen{}))()
 	equal(t, "an empty log gives no event", f.take(), []string{})
 }
 
@@ -657,7 +657,7 @@ func TestLimitsOnNames(t *testing.T) {
 	}
 	// What exists always continues, and a removal makes room.
 	f.ok(put("t", "r1", "s1"))()
-	f.ok(f.core.RemoveRegister(at(0), "t", "r1", 0))()
+	f.ok(f.core.RemoveRegister(at(0), "t", "r1", Seen{}))()
 	f.ok(put("t", "more", "s"))()
 }
 

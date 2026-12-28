@@ -179,7 +179,7 @@ Optional fields in a register update: `source`, `size` (refer to section 10.4).
 5. The reply to a rejected update has code 400 and the body `{"ok": false, "error": "...", "example": "..."}`. The example shows a correct request.
 6. The maximum length of a request body is 64 KiB. The server rejects a longer body.
 7. The removal of an item that does not exist is accepted and the reply contains a warning.
-8. A removal can have the parameter `seq`, for example `DELETE /api/tabs/anam.ingest?seq=1042`. It is the `seq` of the state that the user saw. If the tab was made after that state, the server removes nothing. The code is 409 and the body is the same as in rule 5. The page always sends `seq`.
+8. A removal can have the parameters `run` and `seq`, for example `DELETE /api/tabs/anam.ingest?run=K7Q2M5&seq=1042`. They are the `run` and the `seq` of the state that the user saw. If the tab was made after that state, or the server started again after it, the server removes nothing. The code is 409 and the body is the same as in rule 5. The page always sends both. If only one is there, the code is 400.
 
 ### 8.3 State
 
@@ -187,6 +187,7 @@ Optional fields in a register update: `source`, `size` (refer to section 10.4).
 
 ```
 {
+  "run": "K7Q2M5",
   "seq": 1042,
   "server_time": "2026-12-26T11:00:00Z",
   "stale_seconds": 600,
@@ -229,7 +230,7 @@ Tabs and sources are in the sequence of their names. Registers are in the sequen
 
 ### 8.4 Stream
 
-1. Each event has a sequence number `seq`. The number increases by 1 for each event. When the server starts, the number is higher than all numbers before.
+1. Each event has a sequence number `seq`. The number increases by 1 for each event. When the server starts, the number starts again. The state contains `run`, a random text that is different after each start.
 2. Event kinds: `register`, `register_removed`, `log`, `log_cleared`, `source`, `tab_removed`.
 3. A `register` event contains the full register object. A `log` event contains the full log line. Each event contains the tab name.
 4. If the page finds a missing sequence number, or connects again, it gets the full state again.
@@ -643,7 +644,7 @@ Contents: section 11.
 | 63 | How is a release made? | A tag such as `v0.4.0` starts it. First the usual checks run. Then a separate machine builds the programs. It uses only fixed versions: actions by commit, Go from `go.mod`, modules from `go.sum`. Then clean Linux and Windows machines install and try these files. Only after that, the last job publishes the same files. It is the only job that can write. A tag with a hyphen makes a test release. |
 | 64 | How can a user trust a program from a release? | `release/build.sh` makes the same programs from the same tag, so anybody can compare them. The archives can be different, because they contain times. The script gets the tag as an argument, because a commit can have more than one. The programs are not signed. |
 | 65 | Which version does a program show? | `stiggle version` shows what Go recorded at the build: the tag, or the commit for a program between releases. No file contains a version number that a person must change. |
-| 66 | Can a question about a removal become incorrect while it is open? | Yes: the tab can be removed and made again by a writer. The question closes when its tab is removed or the connection is lost. But the event can come too late, so the removal also tells the server which state the user saw (section 8.2 rule 8). `stiggle rm` does not send it, because it removes what has the name now. |
+| 66 | Can a question about a removal become incorrect while it is open? | Yes: the tab can be removed and made again by a writer. The question closes when its tab is removed or the connection is lost. But the event can come too late, so the removal also tells the server which state the user saw (section 8.2 rule 8). A random `run` shows that the server started again. A number from the clock did this before, but a clock can go back. `stiggle rm` does not send it, because it removes what has the name now. |
 | 67 | What if another server uses the database after a fault? | The first server must not mix its data with the data of the other one. Each server puts a new token in the file at its start. If the token is different after a fault, the server does not write any more. Its updates after that are only in memory, and are lost when it stops. Before, it removed the data of the other server and said that all was stored. The file has format version 2, because a program of version 1 (`v0.4.0-rc.2`) puts no token in it. That program refuses the file. A file of version 1 becomes version 2 when a server opens it. |
 
 Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28.

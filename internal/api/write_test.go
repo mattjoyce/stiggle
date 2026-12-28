@@ -381,26 +381,34 @@ func TestDeleteOfATabThatWasNotSeen(t *testing.T) {
 	t.Parallel()
 	f := startAPI(t)
 	const tab = "/api/tabs/t"
-	fill := func() uint64 {
+	fill := func() state.Seen {
 		f.accepted(t, http.MethodPut, tab+"/reg/r", `{"type": "counter", "set": 1, "source": "s"}`)
 		f.accepted(t, http.MethodPost, tab+"/log", `{"text": "x", "source": "s"}`)
-		return f.hub.Snapshot().Seq
+		now := f.hub.Snapshot()
+		return state.Seen{Run: now.Run, Seq: now.Seq}
+	}
+	address := func(path string, seen state.Seen) string {
+		return fmt.Sprintf("%s?run=%s&seq=%d", path, seen.Run, seen.Seq)
 	}
 	seen := fill()
 	f.accepted(t, http.MethodDelete, tab, "")
 	now := fill()
 	for _, path := range []string{tab + "/reg/r", tab + "/log", tab} {
-		got, _, _ := f.send(t, http.MethodDelete, fmt.Sprintf("%s?seq=%d", path, seen), "", http.StatusConflict)
-		if !strings.Contains(got.Error, "made after") {
-			t.Errorf("%s: error %q", path, got.Error)
+		for _, old := range []state.Seen{seen, {Run: "earlier", Seq: now.Seq}} {
+			got, _, _ := f.send(t, http.MethodDelete, address(path, old), "", http.StatusConflict)
+			if !strings.Contains(got.Error, "not the one that you saw") {
+				t.Errorf("%s: error %q", path, got.Error)
+			}
 		}
-		f.send(t, http.MethodDelete, path+"?seq=x", "", http.StatusBadRequest)
+		for _, query := range []string{"?run=a&seq=x", "?seq=1", "?run=a", "?run=&seq=1", "?seq="} {
+			f.send(t, http.MethodDelete, path+query, "", http.StatusBadRequest)
+		}
 	}
-	if got := f.hub.Snapshot(); got.Seq != now || len(got.Tabs[0].Registers) != 1 || len(got.Tabs[0].Log) != 1 {
+	if got := f.hub.Snapshot(); len(got.Tabs[0].Registers) != 1 || len(got.Tabs[0].Log) != 1 {
 		t.Fatalf("a refused removal changed something: %+v", got)
 	}
 	for _, path := range []string{tab + "/reg/r", tab + "/log", tab} {
-		if warnings := f.accepted(t, http.MethodDelete, fmt.Sprintf("%s?seq=%d", path, now), ""); len(warnings) != 0 {
+		if warnings := f.accepted(t, http.MethodDelete, address(path, now), ""); len(warnings) != 0 {
 			t.Errorf("%s: warnings %q", path, warnings)
 		}
 	}

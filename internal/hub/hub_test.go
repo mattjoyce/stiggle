@@ -114,7 +114,7 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 		received := 0
 		for range subscriberBuffer / 2 { // Two events each time.
 			put(t, h, "r", 1)
-			if _, err := h.RemoveRegister("t", "r", 0); err != nil {
+			if _, err := h.RemoveRegister("t", "r", state.Seen{}); err != nil {
 				t.Fatal(err)
 			}
 			events, open := buffered(fast)
@@ -188,8 +188,8 @@ func TestEachMethodReachesTheState(t *testing.T) {
 	for _, change := range []func() ([]string, error){
 		func() ([]string, error) { return h.Log("t", state.LogInput{Source: "s"}) },
 		func() ([]string, error) { return h.End("t", "s") },
-		func() ([]string, error) { return h.RemoveRegister("t", "r", 0) },
-		func() ([]string, error) { return h.ClearLog("t", 0) },
+		func() ([]string, error) { return h.RemoveRegister("t", "r", state.Seen{}) },
+		func() ([]string, error) { return h.ClearLog("t", state.Seen{}) },
 	} {
 		if warnings, err := change(); err != nil || warnings == nil || len(warnings) != 0 {
 			t.Errorf("warnings = %#v, err = %v", warnings, err)
@@ -202,11 +202,11 @@ func TestEachMethodReachesTheState(t *testing.T) {
 	if !tab.Sources[0].Ended || len(tab.Registers) != 0 || len(tab.Log) != 0 {
 		t.Errorf("tab = %+v", tab)
 	}
-	if _, err := h.RemoveTab("t", 0); err != nil || len(h.TabNames()) != 0 {
+	if _, err := h.RemoveTab("t", state.Seen{}); err != nil || len(h.TabNames()) != 0 {
 		t.Errorf("RemoveTab: %v", err)
 	}
 	var rejected *state.RejectedError
-	if _, err := h.RemoveTab("", 0); !errors.As(err, &rejected) {
+	if _, err := h.RemoveTab("", state.Seen{}); !errors.As(err, &rejected) {
 		t.Errorf("error = %v, want a RejectedError", err)
 	}
 	if events, open := buffered(sub); !open || len(events) < 6 {
@@ -230,7 +230,7 @@ func TestConcurrentUse(t *testing.T) {
 						return
 					}
 					if w == 0 && i%50 == 0 {
-						_, _ = h.RemoveTab("t", 0)
+						_, _ = h.RemoveTab("t", state.Seen{})
 					}
 					time.Sleep(time.Duration(w+1) * 10 * time.Millisecond)
 				}
@@ -263,21 +263,37 @@ func TestConcurrentUse(t *testing.T) {
 	})
 }
 
-// A page can keep a Seq from before the server started again.
+// A page can keep a state from before the server started again. Its Seq says
+// nothing then: here the new server gives the same one to a different tab.
 func TestRemovalAfterARestart(t *testing.T) {
 	t.Parallel()
+	saw := func(h *Hub) state.Seen {
+		now := h.Snapshot()
+		return state.Seen{Run: now.Run, Seq: now.Seq}
+	}
 	before := New(time.Minute)
 	defer before.Close()
 	put(t, before, "r", 1)
-	old := before.Snapshot()
-	time.Sleep(time.Millisecond) // A real start takes longer. The clock of Windows is not finer.
-	after := New(time.Minute, old.Tabs...)
-	defer after.Close()
-	var rejected *state.RejectedError
-	if _, err := after.RemoveTab("t", old.Seq); !errors.As(err, &rejected) || !rejected.Replaced {
-		t.Errorf("removal with an old Seq = %v", err)
+	old, stored := saw(before), before.Snapshot().Tabs
+	for name, after := range map[string]*Hub{"stored": New(time.Minute, stored...), "made again": New(time.Minute)} {
+		defer after.Close()
+		if name == "made again" {
+			put(t, after, "r", 2)
+		}
+		var rejected *state.RejectedError
+		if _, err := after.RemoveTab("t", old); !errors.As(err, &rejected) || !rejected.Replaced {
+			t.Errorf("%s: removal of what was seen before = %v", name, err)
+		}
+		if _, err := after.RemoveTab("t", saw(after)); err != nil || len(after.TabNames()) != 0 {
+			t.Errorf("%s: removal of what is seen now = %v", name, err)
+		}
 	}
-	if _, err := after.RemoveTab("t", after.Snapshot().Seq); err != nil || len(after.TabNames()) != 0 {
-		t.Errorf("removal with the new Seq = %v", err)
+	// A state with no events has Seq 0. A tab that comes later was not in it.
+	h := New(time.Minute)
+	defer h.Close()
+	empty := saw(h)
+	put(t, h, "r", 1)
+	if _, err := h.RemoveTab("t", empty); err == nil {
+		t.Error("a tab was removed that was not in the state")
 	}
 }

@@ -88,7 +88,7 @@ func apply(core *state.Core, cmd update.Command, log *[]string) {
 		_, _, _ = core.End(time.Now(), cmd.Tab, cmd.Source)
 		return
 	case update.Remove:
-		_, _, _ = core.RemoveRegister(time.Now(), cmd.Tab, cmd.Name, 0)
+		_, _, _ = core.RemoveRegister(time.Now(), cmd.Tab, cmd.Name, state.Seen{})
 		return
 	case update.Progress:
 		in = state.SetProgress{Value: cmd.Value, Total: cmd.Total}

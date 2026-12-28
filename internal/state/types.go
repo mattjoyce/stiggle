@@ -9,10 +9,18 @@ import (
 // Snapshot is the full state, in the JSON shape of SPEC.md section 8.3. It
 // contains all changes up to Seq. It shares no memory with the Core.
 type Snapshot struct {
+	Run          string    `json:"run"`
 	Seq          uint64    `json:"seq"`
 	ServerTime   time.Time `json:"server_time"`
 	StaleSeconds float64   `json:"stale_seconds"`
 	Tabs         []Tab     `json:"tabs"`
+}
+
+// Seen says which Snapshot a user saw. Seq alone is not sufficient, because it
+// starts again when the server does.
+type Seen struct {
+	Run string
+	Seq uint64
 }
 
 // Tab is one tab of a Snapshot.

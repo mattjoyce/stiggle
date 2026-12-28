@@ -41,6 +41,10 @@ const (
 //
 // The time must not go backwards from one call to the next.
 type Core struct {
+	// Run is different each time that a server starts. The owner sets it, because
+	// it is random.
+	Run string
+
 	stale  time.Duration
 	seq    uint64
 	lineID uint64
@@ -54,8 +58,8 @@ type Core struct {
 
 type tab struct {
 	name string
-	// born is the Seq of the first event of the tab, or the first Seq of this
-	// server for a tab that was stored.
+	// born is the Seq of the first event of the tab, or 0 for a tab that was
+	// stored.
 	born      uint64
 	order     uint64
 	registers map[string]*register
@@ -85,22 +89,13 @@ type throttle struct {
 	pending bool
 }
 
-// StartAt sets the Seq before the first event. A server that starts again uses
-// a higher number than all events of the last one, so that nobody can take an
-// old Seq for a new one. Call it before all other methods.
-func (c *Core) StartAt(seq uint64) {
-	c.seq = seq
-	for _, t := range c.tabs {
-		t.born = seq
-	}
-}
-
 // New makes a state with the tabs that an earlier server stored, or with none.
 // It shares no memory with them. The stale time is only reported to the page.
 func New(stale time.Duration, stored ...Tab) *Core {
 	c := &Core{stale: stale, tabs: map[string]*tab{}}
 	for _, in := range stored {
 		t := c.openTab(in.Name)
+		t.born = 0
 		for _, r := range in.Registers {
 			r.Samples = slices.Clone(r.Samples)
 			t.registers[r.Name] = &register{Register: r}
@@ -255,10 +250,10 @@ func (c *Core) End(now time.Time, tabName, sourceName string) ([]Event, []string
 
 // RemoveRegister removes a register. If it does not exist, there is a warning.
 //
-// For this and the other removals, seen is the Seq of the state that the user
-// saw, or 0. If the tab was made after it, the user did not see this tab, but
-// perhaps an earlier one with the same name. Then the error has Replaced set.
-func (c *Core) RemoveRegister(now time.Time, tabName, registerName string, seen uint64) ([]Event, []string, error) {
+// For this and the other removals, seen is the state that the user saw, or its
+// zero value. If the tab is perhaps not the one in that state, but a newer one
+// with the same name, the error has Replaced set.
+func (c *Core) RemoveRegister(now time.Time, tabName, registerName string, seen Seen) ([]Event, []string, error) {
 	var fix correction
 	tabName, err := fix.apply(name.Tab, tabName)
 	if err != nil {
@@ -287,7 +282,7 @@ func (c *Core) RemoveRegister(now time.Time, tabName, registerName string, seen 
 
 // ClearLog removes all log lines of a tab. The count of discarded lines in the
 // current second stays, and its line is added when that second ends.
-func (c *Core) ClearLog(now time.Time, tabName string, seen uint64) ([]Event, []string, error) {
+func (c *Core) ClearLog(now time.Time, tabName string, seen Seen) ([]Event, []string, error) {
 	var fix correction
 	tabName, err := fix.apply(name.Tab, tabName)
 	if err != nil {
@@ -307,7 +302,7 @@ func (c *Core) ClearLog(now time.Time, tabName string, seen uint64) ([]Event, []
 }
 
 // RemoveTab removes a tab with all its contents and all its pending work.
-func (c *Core) RemoveTab(now time.Time, tabName string, seen uint64) ([]Event, []string, error) {
+func (c *Core) RemoveTab(now time.Time, tabName string, seen Seen) ([]Event, []string, error) {
 	var fix correction
 	tabName, err := fix.apply(name.Tab, tabName)
 	if err != nil {
@@ -326,12 +321,12 @@ func (c *Core) RemoveTab(now time.Time, tabName string, seen uint64) ([]Event, [
 	return c.takeEvents(), fix.result(), nil
 }
 
-func (c *Core) checkSeen(tabName string, seen uint64) error {
-	if t := c.tabs[tabName]; t == nil || seen == 0 || seen >= t.born {
+func (c *Core) checkSeen(tabName string, seen Seen) error {
+	if t := c.tabs[tabName]; t == nil || seen == (Seen{}) || (seen.Run == c.Run && seen.Seq >= t.born) {
 		return nil
 	}
 	return &RejectedError{Replaced: true, Reason: fmt.Sprintf(
-		"Tab %q was made after the state that you saw, and nothing was removed; get the state again and look at the tab.", tabName)}
+		"Tab %q is perhaps not the one that you saw, and nothing was removed; get the state again and look at the tab.", tabName)}
 }
 
 // NextDue says when to call Tick. It is false if nothing is pending. After a
@@ -353,6 +348,7 @@ func (c *Core) Seq() uint64 { return c.seq }
 // Snapshot copies the full state.
 func (c *Core) Snapshot(now time.Time) Snapshot {
 	snapshot := Snapshot{
+		Run:          c.Run,
 		Seq:          c.seq,
 		ServerTime:   stamp(now),
 		StaleSeconds: c.stale.Seconds(),

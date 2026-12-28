@@ -124,7 +124,7 @@ try {
     await send('DELETE', 'solo');
     await fill('solo');
     await page.evaluate(yes);
-    await until('the refusal', () => page.evaluate(`document.querySelector('.remove-message').textContent.includes('this is a new one')`));
+    await until('the refusal', () => page.evaluate(`document.querySelector('.remove-message').textContent.includes('removed and made again')`));
     const { tabs } = await (await fetch(`${base}/api/state`)).json();
     assert.deepEqual(tabs.filter((tab) => tab.name === 'solo').map((tab) => [tab.registers.length, tab.log.length]), [[2, 2]]);
     await page.evaluate(`[...document.querySelectorAll('wa-dialog wa-button')].find((b) => b.textContent === 'Close').click()`);
