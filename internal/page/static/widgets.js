@@ -47,8 +47,8 @@ export function createWidgets(pane, remove) {
       const head = element('div', 'head');
       const name = element('span', 'name');
       const source = element('span', 'source');
-      const age = element('span', 'age'); // Only a stale register has one.
-      head.append(name, source, age);
+      const age = element('span', 'age'); // In the head only while the register is stale.
+      head.append(name, source);
       card.append(head);
       const cross = element('button', 'remove');
       cross.type = 'button';
@@ -58,17 +58,21 @@ export function createWidgets(pane, remove) {
       const tab = view.tab.name;
       cross.addEventListener('click', () => remove(tab, register.name));
       const { texts, draw } = kinds[kind(register)](card, cell);
-      made.set(cell, { name, source, age, texts: [name, source, ...texts], draw });
+      made.set(cell, { head, name, source, age, texts: [name, source, ...texts], draw });
       return cell;
     },
     update: (cell, register) => {
-      const { name, source, age, draw } = made.get(cell);
+      const { head, name, source, age, draw } = made.get(cell);
       setText(name, register.name);
       setText(source, register.source);
       const isStale = stale.has(register.source);
       cell.classList.toggle('stale', isStale);
-      age.hidden = !isStale;
-      setText(age, isStale ? `${durationText((knownUntil(view) - Date.parse(register.updated)) / 1000)} ago` : '');
+      if (isStale) {
+        setText(age, `${durationText((knownUntil(view) - Date.parse(register.updated)) / 1000)} ago`);
+        if (!age.parentNode) head.append(age);
+      } else {
+        age.remove();
+      }
       draw(register, view);
     },
   });

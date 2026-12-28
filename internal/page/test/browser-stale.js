@@ -48,7 +48,7 @@ async function show(tab, options) {
     `document.getElementById('Connection').hidden && document.querySelectorAll('.cell').length > 0`));
   // The names of the stale registers, and all that shows an age.
   page.stale = async () => {
-    const [marked, aged] = await page.evaluate(`['.stale .name', '.cell:has(.age:not([hidden])) .name']
+    const [marked, aged] = await page.evaluate(`['.stale .name', '.cell:has(.age) .name']
       .map((parts) => [...document.querySelectorAll('#Registers ' + parts)].map((part) => part.textContent))`);
     assert.deepEqual(marked, aged, 'a mark and an age are always together');
     return marked;
@@ -207,7 +207,7 @@ const measure = `(() => {
     return ratio(rgb(getComputedStyle(part).color).map((x, i) => x * solid + behind[i] * (1 - solid)), behind);
   };
   const colour = (part) => rgb(getComputedStyle(part).color).join();
-  const parts = (cell) => [...cell.querySelectorAll('.head > *, .main > *, .foot > *, .value, .note')].filter((part) => !part.hidden);
+  const parts = (cell) => [...cell.querySelectorAll('.head > *, .main > *, .foot > *, .value, .note')];
   const bar = (cell) => { const inner = cell.querySelector('.bar')?.shadowRoot.querySelector('.indicator'); return inner && getComputedStyle(inner).backgroundColor; };
   const cells = [...document.querySelectorAll('.cell')];
   const low = [], same = [];
