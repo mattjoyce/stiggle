@@ -384,7 +384,8 @@ func TestHookWithoutServer(t *testing.T) {
 	w.env["STIGGLE_URL"] = "http://" + address
 	start := time.Now()
 	w.hookEvent("SessionEnd", hookParent, "")
-	if elapsed := time.Since(start); elapsed > client.Limit {
+	// Windows tries a refused connection again until the limit of the request.
+	if elapsed := time.Since(start); elapsed > patience {
 		t.Errorf("hook took %v with the server down", elapsed)
 	}
 }
