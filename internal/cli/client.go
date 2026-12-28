@@ -197,6 +197,9 @@ func (p process) use(args []string) bool {
 	options, _ := cutText(args)
 	words := positional(args)
 	isOption := func(arg string) bool { return strings.HasPrefix(arg, "-") && arg != "--strict" }
+	if len(words) == 0 && !slices.ContainsFunc(options, isOption) {
+		return p.showTab()
+	}
 	if len(words) != 1 || slices.ContainsFunc(options, isOption) {
 		p.warn("use needs one tab name. Example: stiggle use anam.ingest")
 		return false
@@ -216,6 +219,23 @@ func (p process) use(args []string) bool {
 		p.warn(fmt.Sprintf("STIGGLE_TAB is set to %.64q and has priority over the .stiggle file", tab))
 	}
 	_, _ = fmt.Fprintf(p.stdout, "Updates from this directory go to tab %s.\n", saved)
+	return true
+}
+
+// showTab tells which tab the work directory has, and changes nothing. An agent
+// uses it to decide if it must ask the user.
+func (p process) showTab() bool {
+	in := where.Input{LookupEnv: p.lookupEnv}
+	if dir, err := p.workDir(); err == nil {
+		in.WorkDir = dir
+	}
+	place, chosen, warnings := where.FindWithChoice(in)
+	p.warn(warnings...)
+	if chosen {
+		_, _ = fmt.Fprintf(p.stdout, "Tab %s is chosen for this directory.\n", place.Tab)
+	} else {
+		_, _ = fmt.Fprintf(p.stdout, "No tab is chosen for this directory. Updates go to tab %s. To choose one: stiggle use <tab>\n", place.Tab)
+	}
 	return true
 }
 

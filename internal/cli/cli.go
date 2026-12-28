@@ -30,7 +30,7 @@ const usage = `Usage:
   stiggle log       <text>
   stiggle end
   stiggle rm        <name>
-  stiggle use       <tab>
+  stiggle use       [<tab>]
   stiggle tabs
   stiggle pipe
   stiggle hook      (reads a Claude Code hook event from stdin)

@@ -77,11 +77,26 @@ func TestUse(t *testing.T) {
 	if _, out := w.run("", "use", "x"); !strings.Contains(out, "STIGGLE_TAB") {
 		t.Errorf("use does not say that STIGGLE_TAB has priority: %q", out)
 	}
-	if code, _ := w.run("", "use", "--strict"); code != 1 {
+	if code, _ := w.run("", "use", "", "--strict"); code != 1 {
 		t.Error("use without a tab is not a failure")
 	}
 	if code, out := w.run("", "use", "--dry-run", "--strict"); code != 1 || strings.Contains(out, "go to tab") {
 		t.Errorf("use --dry-run = %d, %q", code, out)
+	}
+}
+
+func TestUseShowsTheTab(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	if code, out := w.run("", "use", "--strict"); code != 0 || !strings.Contains(out, "No tab is chosen") {
+		t.Errorf("use before a choice = %d, %q", code, out)
+	}
+	if code, out := w.run("", "use", "--strict"); code != 0 || !strings.Contains(out, "No tab is chosen") {
+		t.Errorf("use without a name chose a tab: %d, %q", code, out)
+	}
+	w.run("", "use", "a.b")
+	if code, out := w.run("", "use", "--strict"); code != 0 || !strings.Contains(out, "Tab a.b is chosen") {
+		t.Errorf("use after a choice = %d, %q", code, out)
 	}
 }
 
