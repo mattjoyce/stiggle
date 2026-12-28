@@ -62,14 +62,20 @@ export function secondsLeft({ rate, last, span }, value, total, now) {
 
 function lastRun(samples) {
   const run = [];
-  if (!Array.isArray(samples)) return run;
-  for (const [text, value] of samples.filter(Array.isArray)) {
-    const time = Date.parse(text);
-    if (!Number.isFinite(time) || !Number.isFinite(value)) continue;
-    if (run.length > 0 && value < run.at(-1).value) run.length = 0;
-    run.push({ time, value });
+  for (const sample of readSamples(samples)) {
+    if (run.length > 0 && sample.value < run.at(-1).value) run.length = 0;
+    run.push(sample);
   }
   return run;
+}
+
+// readSamples gives { time, value }, with the time in ms, for each sample that
+// has a time and a finite value. It leaves out all others.
+export function readSamples(samples) {
+  if (!Array.isArray(samples)) return [];
+  return samples.filter(Array.isArray)
+    .map(([text, value]) => ({ time: Date.parse(text), value }))
+    .filter(({ time, value }) => Number.isFinite(time) && Number.isFinite(value));
 }
 
 // points gives the values at the given parts (0 to 1) of the total weight.
