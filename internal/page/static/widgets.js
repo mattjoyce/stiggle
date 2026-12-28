@@ -85,18 +85,25 @@ export function createWidgets(pane, remove, serverNow) {
       const { head, name, source, age, draw, clock } = made.get(cell);
       setText(name, register.name);
       setText(source, register.source);
-      const isStale = stale.has(register.source);
-      cell.classList.toggle('stale', isStale);
-      if (isStale) {
-        setText(age, `${durationText((knownUntil(view) - Date.parse(register.updated)) / 1000)} ago`);
-        if (!age.parentNode) head.append(age);
-      } else {
-        age.remove();
-      }
+      const drawAge = (time, isStale) => {
+        cell.classList.toggle('stale', isStale);
+        if (isStale) {
+          setText(age, `${durationText((knownUntil(time) - Date.parse(register.updated)) / 1000)} ago`);
+          if (!age.parentNode) head.append(age);
+        } else {
+          age.remove();
+        }
+      };
       if (clock) {
         const value = readClock(register);
-        clocks.push((time, stale) => clock(value, time, stale.get(register.source)));
+        clocks.push((time, stale) => {
+          const staleAt = stale.get(register.source);
+          drawAge(time, staleAt !== undefined);
+          return clock(value, time, staleAt);
+        });
       } else {
+        const isStale = stale.has(register.source);
+        drawAge(view, isStale);
         draw(register, view, isStale);
       }
     },
