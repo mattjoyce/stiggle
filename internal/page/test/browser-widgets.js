@@ -19,8 +19,10 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !n
 
 let server;
 let base;
-async function startServer(address = '127.0.0.1:0') {
-  server = spawn(program, ['serve', '--addr', address], { cwd: work, env, stdio: ['ignore', 'pipe', 'inherit'] });
+// Usually each start has a new database, so the server has no data.
+let starts = 0;
+async function startServer(address = '127.0.0.1:0', db = `${++starts}.db`) {
+  server = spawn(program, ['serve', '--addr', address, '--db', db], { cwd: work, env, stdio: ['ignore', 'pipe', 'inherit'] });
   const [text] = await once(server.stdout, 'data');
   base = String(text).match(/http:\/\/[\d.]+:\d+/)[0];
 }

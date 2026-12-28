@@ -12,8 +12,10 @@ const work = mkdtempSync(path.join(tmpdir(), 'stiggle-tabs-'));
 const program = path.join(work, process.platform === 'win32' ? 'stiggle.exe' : 'stiggle');
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('STIGGLE_')));
 let server, browser, base;
+// Each start has a new database, so the server has no data.
+let starts = 0;
 async function start(address) {
-  server = spawn(program, ['serve', '--addr', address], { cwd: work, env, stdio: ['ignore', 'pipe', 'inherit'] });
+  server = spawn(program, ['serve', '--addr', address, '--db', `${++starts}.db`], { cwd: work, env, stdio: ['ignore', 'pipe', 'inherit'] });
   const [line] = await once(server.stdout, 'data');
   base = String(line).match(/http:\/\/[\d.]+:\d+/)[0];
 }
@@ -146,7 +148,7 @@ async function sameNames() {
   console.log('ok   a tab with the name of a part of the page keeps the focus');
 }
 
-// The server has its data in memory. The writers come back one at a time.
+// The server lost its data. The writers come back one at a time.
 async function restart() {
   await put('g.one');
   await put('g.two');

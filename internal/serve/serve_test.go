@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -25,10 +27,14 @@ func noEnv(string) (string, bool) { return "", false }
 // and gives the error of Run.
 func start(t *testing.T, args ...string) (address string, stop func() error) {
 	t.Helper()
+	return startIn(t, t.TempDir(), args...)
+}
+
+func startIn(t *testing.T, workDir string, args ...string) (address string, stop func() error) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	reader, writer := io.Pipe()
 	result := make(chan error, 1)
-	workDir := t.TempDir()
 	go func() {
 		err := serve.Run(ctx, append([]string{"--addr", "127.0.0.1:0"}, args...), noEnv, workDir, writer)
 		_ = writer.Close()
@@ -98,6 +104,38 @@ func TestServeAnswers(t *testing.T) {
 	}
 	if err := stop(); err != nil {
 		t.Errorf("stop: %v", err)
+	}
+}
+
+// Acceptance test T7. The stop comes at once, so the changes were not stored
+// before it, and some wait for their event.
+func TestDataStaysAfterARestart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	address, stop := startIn(t, dir)
+	for i := range 6 {
+		for _, name := range []string{"zeta", "alpha", "middle"} {
+			send(t, "PUT", address+"/api/tabs/a.b/reg/"+name, fmt.Sprintf(`{"type": "progress", "value": %d, "source": "s"}`, i), nil)
+		}
+		send(t, "POST", address+"/api/tabs/a.b/log", fmt.Sprintf(`{"text": "line %d", "source": "s"}`, i), nil)
+	}
+	send(t, "POST", address+"/api/tabs/a.b/end", `{"source": "s"}`, nil)
+	tabs := func() any {
+		_, reply := send(t, "GET", address+"/api/state", "", nil)
+		tab := reply["tabs"].([]any)[0].(map[string]any)
+		for _, r := range tab["registers"].([]any) {
+			delete(r.(map[string]any), "samples") // They are not stored.
+		}
+		return reply["tabs"]
+	}
+	before := tabs()
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	address, stop = startIn(t, dir)
+	defer func() { _ = stop() }()
+	if after := tabs(); !reflect.DeepEqual(after, before) {
+		t.Errorf("after the restart: %v\nbefore: %v", after, before)
 	}
 }
 
@@ -187,6 +225,9 @@ func TestStartFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "stiggle.yaml"), []byte("stale: 1m\ncolour: blue\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	used := t.TempDir()
+	_, stopUsed := startIn(t, used)
+	defer func() { _ = stopUsed() }()
 	for _, tc := range []struct {
 		name, workDir string
 		args          []string
@@ -195,6 +236,7 @@ func TestStartFailures(t *testing.T) {
 		{"T17 unknown key", dir, nil, []string{"stiggle.yaml:2:", "colour"}},
 		{"missing file", t.TempDir(), []string{"--config", "missing.yaml"}, []string{"missing.yaml"}},
 		{"address in use", t.TempDir(), []string{"--addr", strings.TrimPrefix(address, "http://")}, []string{"cannot listen", "--addr"}},
+		{"database in use", used, []string{"--addr", "127.0.0.1:0"}, []string{"stiggle.db", "a different program uses it", "--db"}},
 	} {
 		err := serve.Run(t.Context(), tc.args, noEnv, tc.workDir, io.Discard)
 		if err == nil {

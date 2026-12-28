@@ -2,6 +2,7 @@ package state
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -41,8 +42,9 @@ type Register struct {
 	Samples []Sample  `json:"samples"` // Oldest first; empty for status and text.
 }
 
-// LogLine is one line in the log of a tab. An ID is never used again, also
-// not in a different tab.
+// LogLine is one line in the log of a tab. While the server operates, an ID is
+// never used again, also not in a different tab. After a restart, the IDs
+// continue from the newest line that was stored.
 type LogLine struct {
 	ID     uint64    `json:"id"`
 	Time   time.Time `json:"time"`
@@ -100,6 +102,29 @@ type Status struct {
 // Text is the value of a text register.
 type Text struct {
 	Value string `json:"value"`
+}
+
+// ParseValue reads the JSON of a Value of the given register type.
+func ParseValue(typeName string, raw []byte) (Value, error) {
+	switch typeName {
+	case Progress{}.typeName():
+		return parse[Progress](raw)
+	case Counter{}.typeName():
+		return parse[Counter](raw)
+	case Status{}.typeName():
+		return parse[Status](raw)
+	case Text{}.typeName():
+		return parse[Text](raw)
+	}
+	return nil, fmt.Errorf("the register type %q is not known", typeName)
+}
+
+func parse[V Value](raw []byte) (Value, error) {
+	var value V
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, err
+	}
+	return value, nil
 }
 
 func (Progress) typeName() string { return "progress" }

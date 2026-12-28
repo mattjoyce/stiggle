@@ -82,9 +82,26 @@ type throttle struct {
 	pending bool
 }
 
-// New makes an empty state. The stale time is only reported to the page.
-func New(stale time.Duration) *Core {
-	return &Core{stale: stale, tabs: map[string]*tab{}}
+// New makes a state with the tabs that an earlier server stored, or with none.
+// It shares no memory with them. The stale time is only reported to the page.
+func New(stale time.Duration, stored ...Tab) *Core {
+	c := &Core{stale: stale, tabs: map[string]*tab{}}
+	for _, in := range stored {
+		t := c.openTab(in.Name)
+		for _, r := range in.Registers {
+			r.Samples = slices.Clone(r.Samples)
+			t.registers[r.Name] = &register{Register: r}
+			t.order = max(t.order, r.Order)
+		}
+		for _, s := range in.Sources {
+			t.sources[s.Name] = &source{Source: s}
+		}
+		t.log = slices.Clone(in.Log)
+		for _, line := range t.log {
+			c.lineID = max(c.lineID, line.ID)
+		}
+	}
+	return c
 }
 
 // Put creates or updates a register.

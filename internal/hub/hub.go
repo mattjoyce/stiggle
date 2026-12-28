@@ -44,9 +44,10 @@ type Subscription struct {
 	events chan state.Event
 }
 
-// New makes a Hub with no tabs. The stale time is only reported to the page.
-func New(stale time.Duration) *Hub {
-	return &Hub{core: state.New(stale), subs: map[*Subscription]struct{}{}}
+// New makes a Hub with the tabs that an earlier server stored, or with none.
+// The stale time is only reported to the page.
+func New(stale time.Duration, stored ...state.Tab) *Hub {
+	return &Hub{core: state.New(stale, stored...), subs: map[*Subscription]struct{}{}}
 }
 
 // Put creates or updates a register.

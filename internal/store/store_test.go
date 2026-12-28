@@ -1,0 +1,308 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mattjoyce/stiggle/internal/state"
+)
+
+var start = time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+
+func open(t *testing.T, path string) (*Store, []state.Tab) {
+	t.Helper()
+	s, tabs, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s, tabs
+}
+
+func save(t *testing.T, s *Store, tabs []state.Tab) {
+	t.Helper()
+	if err := s.Save(t.Context(), tabs); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func closeStore(t *testing.T, s *Store) {
+	t.Helper()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// asJSON is what the API gives for the tabs, without the samples, which are
+// not stored.
+func asJSON(t *testing.T, tabs []state.Tab) string {
+	t.Helper()
+	snapshot := state.New(0, tabs...).Snapshot(start)
+	for _, tab := range snapshot.Tabs {
+		for i := range tab.Registers {
+			tab.Registers[i].Samples = nil
+		}
+	}
+	raw, err := json.MarshalIndent(snapshot.Tabs, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func example(t *testing.T) []state.Tab {
+	t.Helper()
+	core := state.New(0)
+	at := start.Add(123 * time.Millisecond)
+	put := func(tab, name, size string, input state.Input) {
+		if _, _, err := core.Put(at, tab, name, state.Update{Source: "s", Size: size, Input: input}); err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(time.Second)
+	}
+	total := 3e300
+	put("b.c", "zeta", "wide", state.SetProgress{Value: 0.1, Total: &total})
+	put("b.c", "alpha", "", state.SetCounter{Value: -1234567.891})
+	put("b.c", "status", "", state.SetStatus{State: "blocked", Text: "'; DROP TABLE log; -- \x00 \u2028 \U0001F40C"})
+	put("a", "text", "", state.SetText{Value: ""})
+	for i := range 3 {
+		if _, _, err := core.Log(at, "b.c", state.LogInput{Source: "other", Level: "warn", Text: fmt.Sprintf("line\n%d\x00é", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := core.End(at, "a", "s"); err != nil {
+		t.Fatal(err)
+	}
+	return core.Snapshot(at).Tabs
+}
+
+func TestReadsWhatItWrote(t *testing.T) {
+	t.Parallel()
+	names := []string{"plain.db", "a b#c%20d'é.db"}
+	if runtime.GOOS != "windows" {
+		names = append(names, "what?mode=memory&x.db", ":memory:")
+	}
+	for _, name := range names {
+		path := filepath.Join(t.TempDir(), name)
+		s, tabs := open(t, path)
+		if len(tabs) != 0 {
+			t.Fatalf("%s: a new file has tabs: %v", name, tabs)
+		}
+		want := example(t)
+		save(t, s, want)
+		closeStore(t, s)
+		entries, err := os.ReadDir(filepath.Dir(path))
+		if err != nil || len(entries) != 1 || entries[0].Name() != name {
+			t.Errorf("%s: the directory contains %v, %v", name, entries, err)
+		}
+		_, got := open(t, path)
+		if got, want := asJSON(t, got), asJSON(t, want); got != want {
+			t.Errorf("%s: got %s\nwant %s", name, got, want)
+		}
+	}
+}
+
+// Random changes, with a save at random times and sometimes a new Store. After
+// each save the file contains exactly the state.
+func TestFileFollowsTheState(t *testing.T) {
+	t.Parallel()
+	for seed := range uint64(6) {
+		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
+			t.Parallel()
+			random := rand.New(rand.NewPCG(seed, 1))
+			path := filepath.Join(t.TempDir(), "s.db")
+			s, _ := open(t, path)
+			core, now, longest := state.New(0), start, 0
+			pick := func(kind string, n int) string { return fmt.Sprintf("%s%d", kind, random.IntN(n)) }
+			for step := range 1500 {
+				now = now.Add(time.Duration(random.IntN(100)) * time.Millisecond)
+				tab, source := pick("t", 4), pick("s", 5)
+				var err error
+				switch random.IntN(240) {
+				case 0:
+					_, _, err = core.RemoveTab(now, tab)
+				case 1:
+					_, _, err = core.ClearLog(now, tab)
+				case 2, 3, 4, 5, 6, 7, 8, 9:
+					_, _, err = core.RemoveRegister(now, tab, pick("r", 6))
+				case 10, 11, 12, 13, 14, 15, 16, 17, 18, 19:
+					_, _, err = core.End(now, tab, source)
+				case 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39:
+					_, _, err = core.Put(now, tab, pick("r", 6), state.Update{Source: source, Input: state.SetText{Value: pick("v", 3)}})
+				case 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59:
+					_, _, err = core.Put(now, tab, pick("r", 6), state.Update{Source: source, Input: state.SetCounter{Value: random.Float64()}})
+				default:
+					for range 8 { // The log goes above its limit.
+						if _, _, err = core.Log(now, tab, state.LogInput{Source: source, Text: pick("line", 99)}); err != nil {
+							break
+						}
+					}
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if random.IntN(25) != 0 {
+					continue
+				}
+				want := core.Snapshot(now).Tabs
+				for _, tab := range want {
+					longest = max(longest, len(tab.Log))
+				}
+				save(t, s, want)
+				if random.IntN(2) == 0 {
+					var got []state.Tab
+					closeStore(t, s)
+					s, got = open(t, path)
+					if got, want := asJSON(t, got), asJSON(t, want); got != want {
+						t.Fatalf("seed %d, step %d: got %s\nwant %s", seed, step, got, want)
+					}
+					if random.IntN(2) == 0 {
+						core = state.New(0, got...) // The server started again.
+					}
+				}
+			}
+			if longest != state.MaxLogLines {
+				t.Errorf("seed %d: the longest log had %d lines; this run must fill one", seed, longest)
+			}
+		})
+	}
+}
+
+// A full disk. Later there is space again and nothing is missing.
+func TestSaveAfterAFault(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "s.db")
+	s, _ := open(t, path)
+	before := example(t)
+	save(t, s, before)
+	core := state.New(0, before...)
+	for i := range 200 {
+		now := start.Add(time.Duration(i) * time.Second)
+		if _, _, err := core.Log(now, "a", state.LogInput{Source: "s", Text: strings.Repeat("x", 2000)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := core.RemoveTab(start.Add(time.Hour), "b.c"); err != nil {
+		t.Fatal(err)
+	}
+	after := core.Snapshot(start).Tabs
+	limit := func(pages int) {
+		if _, err := s.db.ExecContext(t.Context(), fmt.Sprintf("PRAGMA max_page_count = %d", pages)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limit(20)
+	for range 2 {
+		if err := s.Save(t.Context(), after); err == nil || !strings.Contains(err.Error(), "free space") {
+			t.Fatalf("Save with no space = %v", err)
+		}
+	}
+	limit(1 << 20)
+	save(t, s, after)
+	closeStore(t, s)
+	_, got := open(t, path)
+	if got, want := asJSON(t, got), asJSON(t, after); got != want {
+		t.Errorf("got %s\nwant %s", got, want)
+	}
+}
+
+func TestSaveAfterACancelledSave(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "s.db")
+	s, _ := open(t, path)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	want := example(t)
+	if err := s.Save(ctx, want); err == nil {
+		t.Fatal("a cancelled Save gave no error")
+	}
+	save(t, s, want)
+}
+
+func TestRefusedFiles(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := func(name, statements string) string {
+		path := filepath.Join(dir, name)
+		s, _ := open(t, path)
+		if _, err := s.db.ExecContext(t.Context(), statements); err != nil {
+			t.Fatal(err)
+		}
+		closeStore(t, s)
+		return path
+	}
+	text := filepath.Join(dir, "text.db")
+	if err := os.WriteFile(text, bytes.Repeat([]byte("This is not a database.\n"), 100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	used := filepath.Join(dir, "used.db")
+	open(t, used)
+	for _, tc := range []struct{ path, want string }{
+		{text, "not a database"},
+		{used, "a different program uses it"},
+		{dir, "write in it"},
+		{filepath.Join(dir, "missing", "s.db"), "directory exists"},
+		{file("other.db", "PRAGMA application_id = 0"), "different program"},
+		{file("other-id.db", "PRAGMA application_id = 7"), "different program"},
+		{file("newer.db", "PRAGMA user_version = 2"), "newer version"},
+		{file("type.db", "INSERT INTO tabs VALUES ('t'); INSERT INTO registers VALUES ('t', 'r', 1, 'dial', '', 's', 0, '{}')"), `"dial" is not known`},
+		{file("tab.db", "INSERT INTO sources VALUES ('t', 's', 0, 0)"), "not the tab"},
+	} {
+		before, _ := os.ReadFile(tc.path)
+		s, _, err := Open(t.Context(), tc.path)
+		if err == nil {
+			t.Errorf("%s was opened", tc.path)
+			_ = s.Close()
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "--db") {
+			t.Errorf("%s: error %q does not contain %q and --db", tc.path, err, tc.want)
+		}
+		if after, _ := os.ReadFile(tc.path); !bytes.Equal(before, after) {
+			t.Errorf("%s was changed", tc.path)
+		}
+	}
+}
+
+// All limits of SPEC.md section 12 at the same time.
+func BenchmarkSaveFull(b *testing.B) {
+	var tabs []state.Tab
+	id := uint64(0)
+	for i := range state.MaxTabs {
+		tab := state.Tab{Name: fmt.Sprintf("t%d", i)}
+		for j := range state.MaxRegisters {
+			tab.Registers = append(tab.Registers, state.Register{Name: fmt.Sprintf("r%d", j), Type: "counter", Order: uint64(j), Value: state.Counter{}})
+			tab.Sources = append(tab.Sources, state.Source{Name: fmt.Sprintf("s%d", j)})
+		}
+		for range state.MaxLogLines {
+			id++
+			tab.Log = append(tab.Log, state.LogLine{ID: id, Text: "An example of a log line with a usual length"})
+		}
+		tabs = append(tabs, tab)
+	}
+	s, _, err := Open(b.Context(), filepath.Join(b.TempDir(), "s.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	began := time.Now()
+	if err := s.Save(b.Context(), tabs); err != nil {
+		b.Fatal(err)
+	}
+	b.Logf("The first save took %v", time.Since(began))
+	for i := 0; b.Loop(); i++ {
+		tabs[0].Registers[0].Value = state.Counter{Value: float64(i + 1)}
+		if err := s.Save(b.Context(), tabs); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

@@ -13,8 +13,10 @@ const program = path.join(work, process.platform === 'win32' ? 'stiggle.exe' : '
 execFileSync('go', ['build', '-o', program, '.'], { cwd: path.join(import.meta.dirname, '../../..'), stdio: 'inherit' });
 let server;
 let base;
+// Each start has a new database, so the server has no data.
+let starts = 0;
 async function start(address) {
-  server = spawn(program, ['serve', '--addr', address], { cwd: work, stdio: ['ignore', 'pipe', 'inherit'] });
+  server = spawn(program, ['serve', '--addr', address, '--db', `${++starts}.db`], { cwd: work, stdio: ['ignore', 'pipe', 'inherit'] });
   const [line] = await once(server.stdout.setEncoding('utf8'), 'data');
   base = /http:\/\/[\d.:]*\d/.exec(line)[0];
 }

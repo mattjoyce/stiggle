@@ -16,6 +16,7 @@ import (
 	"github.com/mattjoyce/stiggle/internal/hub"
 	"github.com/mattjoyce/stiggle/internal/page"
 	"github.com/mattjoyce/stiggle/internal/settings"
+	"github.com/mattjoyce/stiggle/internal/store"
 )
 
 const (
@@ -32,7 +33,7 @@ const Usage = `Usage:
 
   --config  settings file             STIGGLE_CONFIG  default stiggle.yaml, if it exists
   --addr    address to listen on      STIGGLE_ADDR    default 0.0.0.0:8470
-  --db      database file (from R4)   STIGGLE_DB      default stiggle.db
+  --db      database file             STIGGLE_DB      default stiggle.db
   --stale   time before stale         STIGGLE_STALE   default 10m
 `
 
@@ -53,19 +54,32 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		return fmt.Errorf("cannot listen on %s (correct --addr, or stop the program that uses it): %w", config.Addr, err)
 	}
 
-	live := hub.New(config.Stale)
-	defer live.Close()
+	defer func() { _ = listener.Close() }() // Usually the server closed it.
+
+	file, stored, err := store.Open(ctx, config.DB)
+	if err != nil {
+		return err
+	}
+	live := hub.New(config.Stale, stored...)
+	say, finish := speaker(out)
+	defer finish()
+	stopKeeper := startKeeper(live, file, say)
+
+	say(fmt.Sprintf("stiggle: listening on http://%s. The data is in %s.\n", listener.Addr(), config.DB))
+	err = answer(ctx, listener, route(api.New(live), pages), say)
+	live.Close() // No more changes, so the last write contains all of them.
+	return errors.Join(err, stopKeeper())
+}
+
+// answer serves requests until ctx ends.
+func answer(ctx context.Context, listener net.Listener, handler http.Handler, say func(string)) error {
 	streams, endStreams := context.WithCancel(context.WithoutCancel(ctx))
 	defer endStreams()
-	server := newServer(route(api.New(live), pages), requestLimit)
+	server := newServer(handler, requestLimit)
 	server.BaseContext = func(net.Listener) context.Context { return streams }
 	// A stream does not end by itself. Only streams use the context of their
 	// request, so other requests continue and get the time to finish.
 	server.RegisterOnShutdown(endStreams)
-
-	say, finish := speaker(out)
-	defer finish()
-	say(fmt.Sprintf("stiggle: listening on http://%s. The data is in memory only and is lost when the server stops.\n", listener.Addr()))
 
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
@@ -78,7 +92,7 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	// ctx has ended, but the requests in progress get some time.
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopLimit)
 	defer cancel()
-	err = server.Shutdown(stopCtx)
+	err := server.Shutdown(stopCtx)
 	if errors.Is(err, context.DeadlineExceeded) {
 		// The stop was asked for, so a writer that sends its request too slowly
 		// does not make it a failure. Its request was not accepted.
@@ -92,23 +106,39 @@ func Run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 }
 
 // speaker writes messages without a wait, because nobody reads some outputs.
-// The server must then also serve and stop. The function finish gives the last
-// message a short time. Run says a maximum of two messages.
+// The server must then also serve and stop. A message is discarded if too many
+// wait. The function finish gives the last ones a short time.
 func speaker(out io.Writer) (say func(string), finish func()) {
-	queue, done := make(chan string, 2), make(chan struct{})
+	queue, last, done := make(chan string, 8), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		for message := range queue {
-			_, _ = io.WriteString(out, message)
+		for {
+			select {
+			case message := <-queue:
+				_, _ = io.WriteString(out, message)
+				continue
+			default:
+			}
+			select {
+			case message := <-queue:
+				_, _ = io.WriteString(out, message)
+			case <-last:
+				return
+			}
 		}
 	}()
-	return func(message string) { queue <- message }, func() {
-		close(queue)
-		select {
-		case <-done:
-		case <-time.After(200 * time.Millisecond):
+	return func(message string) {
+			select {
+			case queue <- message:
+			default:
+			}
+		}, func() {
+			close(last)
+			select {
+			case <-done:
+			case <-time.After(200 * time.Millisecond):
+			}
 		}
-	}
 }
 
 // route gives reads outside /api/ to the page. The API gets all else, also a

@@ -19,9 +19,11 @@ execFileSync('go', ['build', '-o', program, '.'], { cwd: path.join(import.meta.d
 
 let server;
 let base;
-async function startServer(address = '127.0.0.1:0') {
+// Usually each start has a new database, so the server has no data.
+let starts = 0;
+async function startServer(address = '127.0.0.1:0', db = `${++starts}.db`) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('STIGGLE_')));
-  server = spawn(program, ['serve', '--addr', address], { cwd: work, env, stdio: ['ignore', 'pipe', 'inherit'] });
+  server = spawn(program, ['serve', '--addr', address, '--db', db], { cwd: work, env, stdio: ['ignore', 'pipe', 'inherit'] });
   const [text] = await once(server.stdout, 'data');
   base = String(text).match(/http:\/\/[\d.]+:\d+/)[0];
 }
@@ -174,6 +176,28 @@ const tests = {
     await sameAsNewPage(page, 'busy');
     clean(page);
     await send('DELETE', 'busy');
+  },
+
+  async 'the data stays after a server restart, without a writer (T7)'() {
+    const address = base.slice('http://'.length);
+    await stopServer();
+    await startServer(address, 'stays.db');
+    await fill();
+    const page = await show('build.linux');
+    const drawn = async () => [await page.evaluate(text('Registers')), await page.evaluate(text('Log')), await page.evaluate(text('Strip'))];
+    await until('the last line shows', async () => (await drawn())[1].includes('failed with code 2'));
+    const before = await drawn();
+    await stopServer();
+    await until('the page is not live', () => page.evaluate(`!document.getElementById('Connection').hidden`));
+    await startServer(address, 'stays.db');
+    await until('the page is live', () => page.evaluate(live));
+    assert.deepEqual(await drawn(), before);
+    await log('build.linux', 'After the restart');
+    await until('a new line shows', async () => (await drawn())[1].includes('After the restart'));
+    // The other tests start from here.
+    await stopServer();
+    await startServer(address);
+    await fill();
   },
 
   async 'after a server restart the page shows the same as a new page (T8)'() {

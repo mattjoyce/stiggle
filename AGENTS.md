@@ -58,7 +58,7 @@ No tool can check these, so they are instructions:
 
 ## Dependencies and configuration
 
-- Standard library first. Ask Matt before you add a dependency. Say what the standard library lacks and what the dependency costs. Ashlar and Web Awesome are agreed.
+- Standard library first. Ask Matt before you add a dependency. Say what the standard library lacks and what the dependency costs. Ashlar, Web Awesome and `modernc.org/sqlite` are agreed.
 - Runtime configuration goes through [Ashlar](https://github.com/mattjoyce/ashlar), from a tagged release.
 
 ## This repo is public

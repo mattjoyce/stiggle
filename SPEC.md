@@ -459,6 +459,11 @@ Storage:
 6. The SQLite driver must not need a C compiler.
 7. Only the storage part of the server uses the database. The API and the page do not depend on it.
 8. Samples are not stored.
+9. If the server cannot read and write the database when it starts, it does not start. The error gives the path and tells the user what to do. The server does not change a file that is not a Stiggle database.
+10. If a write fails later, the server continues and accepts updates. It writes a message and tries again each 2 seconds. The next write that operates stores all that is missing. The server repeats the same message each 10 minutes.
+11. While a server operates, no other program can open its database.
+12. A server that is killed, or that loses its power, loses the changes of approximately the last 2 seconds.
+13. When the server stops, it waits a maximum of 3 seconds for the last write. If that write fails, the exit code is 1.
 
 Settings for `stiggle serve`:
 
@@ -628,4 +633,10 @@ Contents: section 11.
 | 56 | Why does `pipe` not discard input that it cannot keep while it starts? | That would lose counts. The wait is not longer than the limit of all other commands. |
 | 57 | Can the sum of a counter depend on the sequence of its `inc` commands? | Only with fractions, or if a value on the way is above 2^53. The difference is in the last digits. The server uses the same type of number, so the limit is not new. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 57 are from 2026-12-28.
+| 58 | What occurs when the database cannot be used at the start? | The server does not start. A server that starts empty looks correct, and the user finds the loss much later. The writers are not affected, because the client always ends with exit code 0. |
+| 59 | How does the server know what to store? | It compares the state with what the file contains and writes the difference. Thus a write that failed needs no special procedure. |
+| 60 | Can two servers use one database? | No. Each one would remove the data of the other. The file is locked until the server stops, also when a server is killed. |
+| 61 | Which SQLite driver? | `modernc.org/sqlite`, first v1.64.0. The standard library has no database. It adds approximately 4.1 MB to a program of 9 MB, and 9 indirect modules. Matt agreed on 2026-12-28. |
+| 62 | What does a stop lose? | Only the samples, and the line with the number of discarded log lines if that second has not ended. |
+
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 62 are from 2026-12-28.

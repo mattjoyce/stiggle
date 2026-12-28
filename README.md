@@ -4,7 +4,7 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status: being built.** There is no release yet. [SPEC.md](SPEC.md) is the specification. Rungs R1, R2 and R3 of the ladder below are built: `stiggle serve` operates, scripts can report with the commands below, and the page at `http://localhost:8470/` shows the work live. The data is in memory only, so a restart of the server clears it.
+> **Status: being built.** There is no release yet. [SPEC.md](SPEC.md) is the specification. Rungs R1, R2 and R3 of the ladder below are built, and R4 is in progress: `stiggle serve` operates, scripts can report with the commands below, and the page at `http://localhost:8470/` shows the work live. The data stays after a restart. It is in one file, `stiggle.db` in the directory where you start the server.
 
 ## How it will work
 
