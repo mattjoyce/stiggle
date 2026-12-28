@@ -393,7 +393,7 @@ The page uses one small clock display in plain HTML for timers and countdowns.
 
 1. A rate shows only when there are sufficient updates to calculate it. An estimated time shows only with a rate, a total and a state that is not at its end. A stale register shows neither.
 2. A text that is too long is cut in its cell. The full text shows when the cell has the focus.
-3. In a stale register, the text, the icon, the bar and the trend line have one quiet colour. The age of the last update is beside the source, for example `12 min ago`. The mark of an error at the edge of the cell keeps its colour.
+3. In a stale register, the text, the icon, the bar and the trend line have one quiet colour. The age of the last update shows beside or below the source, for example `12 min ago`. The mark of an error at the edge of the cell keeps its colour.
 4. A trend line shows the samples of a register. The horizontal position of a sample is its time and the vertical position is its value. The oldest time is at the left end and the newest time is at the right end. The lowest value is at the bottom and the highest value is at the top. If all values are equal, the line is flat in the middle.
 5. If there are no samples at 2 different times, the widget shows no line. The area of the line stays, thus no other part moves when the line appears.
 6. In a `progress` widget, the line is between the percentage and the estimated time. It uses only the width that they do not use, thus in a narrow cell it can be very short. In a narrow cell, the estimated time can go on the next line. In a `counter` widget, the line is below the number.

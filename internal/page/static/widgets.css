@@ -35,6 +35,9 @@
     justify-content: space-between;
     gap: 8px;
   }
+  .head {
+    margin-right: var(--remove-inset, 0px);
+  }
   .head, .foot, .note {
     font-size: 12px;
     line-height: 16px;
@@ -212,6 +215,7 @@
 
   @container (width < 190px) {
     .card {
+      padding-inline: 4px;
       --value-size: 20px;
       --value-line: 24px;
       --state-size: 15px;
@@ -222,12 +226,18 @@
       grid-template-columns: minmax(0, 1fr);
       gap: 0;
       text-align: left;
+      margin-right: 0;
     }
     .head .name {
       max-width: none;
+      margin-right: var(--remove-inset, 0px);
     }
     .source {
       text-align: inherit;
+    }
+    .age {
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .head, .foot, .left {
       line-height: 14px;
@@ -252,7 +262,7 @@
     .progress .foot, .progress .foot > * {
       display: block;
     }
-    .progress .rate:empty {
+    .progress :is(.left, .rate):empty {
       display: none;
     }
   }
@@ -304,8 +314,12 @@
     display: flex;
     flex-wrap: wrap;
   }
-  .cell:focus .name {
+  .cell:focus .head {
+    margin-right: var(--remove-inset, 0px);
+  }
+  .cell:focus .head .name {
     max-width: none;
+    margin-right: 0;
     flex: initial;
   }
   .cell:focus :is(.head > *, .main > :not(.icon), .foot > *, .value, .note) {

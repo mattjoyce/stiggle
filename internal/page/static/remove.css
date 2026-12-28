@@ -30,7 +30,7 @@
 /* A finger cannot point, so the button always shows, beside the text. */
 @media (hover: none) {
   .cell > .remove { opacity: 1; }
-  .cell .head { margin-right: 18px; }
+  .cell .card { --remove-inset: 22px; }
 }
 /* Old values: a removal does not reach the server. */
 .old .remove {
