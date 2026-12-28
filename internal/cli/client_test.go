@@ -246,27 +246,42 @@ func TestPipe(t *testing.T) {
 	}
 }
 
-// T10. The number discarded arrives when the second of the server ends.
+// T10. Each line is in the log, or in a number of discarded lines. This is also
+// true on a busy computer, where the lines need more than one second and the
+// pipe can discard some too. A number arrives when the second of the server ends.
 func TestPipeManyLogLines(t *testing.T) {
 	t.Parallel()
+	const sent = 1000
+	number := func(text, before string) (n int) {
+		_, rest, _ := strings.Cut(text, before)
+		_, _ = fmt.Sscan(rest, &n)
+		return n
+	}
 	w := newWriter(t)
 	start := time.Now()
-	if code, out := w.run(strings.Repeat("log line\n", 1000), "pipe", "--strict"); code != 0 {
+	code, out := w.run(strings.Repeat("log line\n", sent), "pipe", "--strict")
+	byPipe := number(out, "pipe discarded ")
+	if (code != 0) != (byPipe > 0) {
 		t.Errorf("pipe = %d, %q", code, out)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		lines := w.tab("my-project").Log
-		if last := lines[len(lines)-1]; last.Level == "warn" {
-			// A busy computer needs more than one second. Each second has 20
-			// lines and one with the number.
-			if seconds := int(time.Since(start).Seconds()) + 2; len(lines) > 21*seconds {
-				t.Errorf("%d log lines in %d seconds", len(lines), seconds)
+		stored, discarded := 0, byPipe
+		for _, line := range w.tab("my-project").Log {
+			if line.Level == "warn" {
+				discarded += number(line.Text, "Log lines discarded:")
+			} else {
+				stored++
+			}
+		}
+		if stored+discarded == sent {
+			if seconds := int(time.Since(start).Seconds()) + 2; stored > 20*seconds {
+				t.Errorf("%d log lines in %d seconds", stored, seconds)
 			}
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("no line with the number discarded in %d lines", len(lines))
+			t.Fatalf("%d lines stored and %d discarded, of %d", stored, discarded, sent)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
