@@ -1,0 +1,8 @@
+{
+  "name": "stiggle",
+  "description": "Claude Code sessions report their progress to a Stiggle server. Needs the stiggle program in the PATH.",
+  "author": { "name": "Matt Joyce" },
+  "homepage": "https://github.com/mattjoyce/stiggle",
+  "repository": "https://github.com/mattjoyce/stiggle",
+  "license": "MIT"
+}

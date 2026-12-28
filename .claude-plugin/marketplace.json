@@ -1,0 +1,12 @@
+{
+  "name": "stiggle",
+  "description": "Show the progress of agents and pipelines on one web page",
+  "owner": { "name": "Matt Joyce" },
+  "plugins": [
+    {
+      "name": "stiggle",
+      "source": "./plugin",
+      "description": "Claude Code sessions report their progress to a Stiggle server"
+    }
+  ]
+}

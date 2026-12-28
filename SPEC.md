@@ -276,9 +276,10 @@ stiggle text      <name> <value>
 stiggle log       <text>
 stiggle end
 stiggle rm        <name>
-stiggle use       <tab>
+stiggle use       [<tab>]
 stiggle tabs
 stiggle pipe
+stiggle hook
 stiggle serve
 stiggle version
 ```
@@ -309,7 +310,7 @@ stiggle end
 ### 9.2 Tab and source
 
 1. The client finds the tab in this sequence: the `--tab` option, the environment variable `STIGGLE_TAB`, a `.stiggle` file, the name of the work directory.
-2. The command `stiggle use <tab>` writes the tab name to a `.stiggle` file in the work directory. The file contains only the tab name, on one line.
+2. The command `stiggle use <tab>` writes the tab name to a `.stiggle` file in the work directory. The file contains only the tab name, on one line. Without a name, the command shows the tab for the work directory and what chose it, and changes nothing.
 3. The client looks for the `.stiggle` file in the work directory and then in each directory above it.
 4. The client finds the source in this sequence: the `--source` option, the environment variable `STIGGLE_SOURCE`, the name of the computer and the name of the project directory together.
 5. The project directory is the directory that contains the nearest `.stiggle` file in or above the work directory. If there is no such file, it is the work directory.
@@ -478,24 +479,33 @@ The colours come from the Trapped in Amber themes (`github.com/mattjoyce/trapped
 6. The colour of a stale register is a mixture of the text colour and the background. It also obeys rule 3.
 7. The badge for stale registers has the colour of the state `idle`. The badges obey rule 3 also on the area of a tab that is selected or under the pointer.
 
-## 11. Agent skill
+## 11. Agent skill and hooks
+
+The repository contains a plugin for Claude Code in the directory `plugin`. It has a skill and hooks. The skill is also usable by other agents.
 
 A skill tells an agent how to use Stiggle. The skill must contain these instructions:
 
-1. Before the first update, look for a `.stiggle` file. If there is one, use it and do not ask the user.
-2. If there is none, run `stiggle tabs`. Ask the user for the tab name and show the existing tabs as options. Then run `stiggle use <tab>`.
-3. If there is no user to ask, do not run `stiggle use`. The client then uses the name of the work directory.
+1. Before the first update, run `stiggle use` with no name. It tells if a tab is chosen. If one is chosen, use it and do not ask the user.
+2. If none is chosen, run `stiggle tabs`. Ask the user for the tab name and show the existing tabs as options. Then run `stiggle use <tab>`.
+3. If there is no user to ask, do not run `stiggle use <tab>`. The client then uses the name of the work directory.
 4. Use specific register names.
-5. Set a `status` register to `blocked` when you wait for the user.
-6. Run `stiggle end` when the work stops.
+5. If no hook does it, set a `status` register to `blocked` when you wait for the user.
+6. If no hook does it, run `stiggle end` when the work stops.
 7. A subagent does not run `stiggle end` if it uses the same source as its parent.
 8. Read the warnings that the client writes. Correct the next command.
 9. Use `stiggle pipe` or the `--every` option in a loop.
 
-Hooks and scripts:
+Pipeline scripts call the client directly for progress and counters.
 
-1. Pipeline scripts call the client directly for progress and counters.
-2. Claude Code hooks set the status to `blocked` when a session waits for the user, and run `stiggle end` when a session stops.
+The hooks run the command `stiggle hook`, which reads one Claude Code event from the standard input stream:
+
+1. Each session has its own source: `claude-` and the first 8 characters of the session identifier. The hook gives this name to all commands of the session in `STIGGLE_SOURCE`. Thus a session that ends does not end a different one.
+2. Each session has one `status` register with the same name as its source. The hook sends it only if a tab is chosen, with a `.stiggle` file or with `STIGGLE_TAB`. It does not make a tab for each directory in which a session starts.
+3. The state is `running` while the agent works, and `blocked` while the agent or one of its subagents waits for the user.
+4. When a turn ends and no background work continues, the state is `idle` and the hook sends the end message. The next prompt sets the state to `running`.
+5. When the session ends, the hook removes the register of the session and sends the end message.
+6. The hook sends the name of a tool. It does not send the input of a tool, a prompt or a message.
+7. The hook always ends with exit code 0 in 1.5 seconds. All hooks but the first and the last of a session operate in the background, so the session does not wait for them.
 
 ## 12. Implementation
 
@@ -545,7 +555,7 @@ Quality:
 
 Expected quantities: 10 to 30 tabs, a maximum of 32 registers in a tab, 500 log lines in a tab, 1 to 3 pages open.
 
-Limits: 100 tabs, 100 registers in a tab, 100 sources in a tab. The server rejects an update that needs a new item above a limit. It always accepts updates to items that exist.
+Limits: 100 tabs, 100 registers in a tab, 100 sources in a tab. The server rejects an update that needs a new item above a limit. It always accepts updates to items that exist. When a tab has 100 sources, a new source replaces the oldest source that sent the end message and is the source of no register.
 
 ## 13. The ladder and acceptance tests
 
@@ -714,5 +724,9 @@ Contents: section 11.
 | 79 | Why can the user not remove a full tab in the group view? | The removal also erases the log, which the group view does not show. The user must see what they remove. |
 | 80 | Can a register fill a gap in an earlier pane? | Yes. Without that, one large register would leave empty places that nothing can use. The reading order for the keyboard and a screen reader stays the sequence, so only the eye sees the difference. |
 | 81 | Why do all cells become smaller when a tab without sizes gets its ninth register? | Eight at `medium` fill one pane. A rule that remembers the earlier size would make the layout depend on what occurred before, and two pages could show different layouts. A writer who needs a fixed size sends one. |
+| 82 | Why does each Claude Code session have its own source and register? | Two sessions in one project would share a source, and the one that stops would end the other. The user must also see which session waits. |
+| 83 | Why does the end of a turn send the end message? | The agent then does nothing until the user writes. Without the message it becomes stale after 10 minutes, and looks as if it died. The state `blocked` is only for a question that stops work in progress. |
+| 84 | Why does a tab forget old sources? | Each session is a new source. After 100 sessions, the tab would reject all new ones. A source that ended and has no register shows nowhere, so its removal changes nothing that the user sees. |
+| 85 | Why do the hooks send so little? | The input of a tool and a prompt can contain secrets, and the page has no login. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28. Decisions 68 to 81 are from 2026-12-29.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28. Decisions 68 to 85 are from 2026-12-29.

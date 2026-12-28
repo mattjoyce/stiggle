@@ -86,6 +86,18 @@ When a tab without sizes gets its ninth register, all of its registers become sm
 
 Select a group in the tab strip to see the registers of all its tabs on one page.
 
+### Claude Code
+
+The plugin shows each Claude Code session on the page: `running`, `idle`, or `blocked` when it waits for you. It also teaches the agent to report its own progress. It needs a `stiggle` in your `PATH` that has the command `stiggle hook`, which v0.4.0 does not have.
+
+```text
+/plugin install stiggle --marketplace mattjoyce/stiggle
+```
+
+Set `STIGGLE_URL` before you start Claude Code if the server is on another computer. In a project without a tab, the agent asks you one time which tab to use. The hooks send the names of tools, and never prompts or commands.
+
+An agent that is not Claude Code can read the same [skill](plugin/skills/stiggle/SKILL.md).
+
 ### The data and the settings
 
 The server keeps its data in one file, `stiggle.db`, in the directory where it starts. It writes the changes every 2 seconds and when it stops. While the server runs, there are also files that end in `-wal`. Stop the server before you copy or move the data.
