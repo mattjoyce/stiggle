@@ -69,6 +69,26 @@
     align-items: baseline;
   }
 
+  .trend {
+    display: block;
+    width: 100%;
+    height: 18px;
+    margin-top: 2px;
+    fill: none;
+    stroke: var(--st-quiet);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  /* Between two texts it gets the width that they do not use. Its margins take
+     back one gap, so that the texts have as much room as without it. */
+  .main .trend {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 24px;
+    align-self: center; /* On the baseline it can make the row higher. */
+    margin: 0 -4px;
+  }
+
   .bar {
     --track-height: 4px;
     --track-color: var(--st-line);

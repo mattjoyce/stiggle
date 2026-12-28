@@ -2,7 +2,8 @@
 //
 // It owns all that is inside #Registers, and widgets.css. It shows the
 // registers of view.tab in their sequence. pace.js has the rule for the rate,
-// words.js the text of numbers, stale.js the rule for stale registers.
+// words.js the text of numbers, stale.js the rule for stale registers, trend.js
+// the points of the trend line.
 //
 // A cell shows a register on a fixed area. If something does not fit, the cell
 // can get the focus, with the mouse or the keyboard, and then shows all of it.
@@ -12,6 +13,7 @@
 import { element, keyed, setText } from './dom.js';
 import { pace, secondsLeft } from './pace.js';
 import { knownUntil, staleSources } from './stale.js';
+import { trendPoints } from './trend.js';
 import { countText, durationText, numberText, percentText, rateText } from './words.js';
 
 // The states and their icons. A Map, because a state is text from outside.
@@ -119,8 +121,9 @@ const kinds = {
   progress(card, cell) {
     const main = element('div', 'main');
     const value = element('span', 'value');
+    const trend = trendLine();
     const left = element('span', 'left');
-    main.append(value, left);
+    main.append(value, trend.svg, left);
     const bar = element('wa-progress-bar', 'bar');
     bar.setAttribute('aria-hidden', 'true'); // The text says the same, and some readers make a sound for each step.
     const foot = element('div', 'foot');
@@ -146,14 +149,19 @@ const kinds = {
       bar.value = percent === null ? 0 : Math.min(100, Math.max(0, (done / total) * 100));
       setText(count, percent === null ? 'nothing to do' : counts);
       setText(rate, moves ? rateText(speed.rate) : '');
+      trend.draw(register);
     };
     return { texts: [value, left, count, rate], draw };
   },
 
   counter(card) {
     const value = element('div', 'value');
-    card.append(value);
-    const draw = (register) => setSized(value, numberText(register.value.value), 11, 17);
+    const trend = trendLine();
+    card.append(value, trend.svg);
+    const draw = (register) => {
+      setSized(value, numberText(register.value.value), 11, 17);
+      trend.draw(register);
+    };
     return { texts: [value], draw };
   },
 
@@ -185,6 +193,28 @@ const kinds = {
     return { texts: [value], draw };
   },
 };
+
+// trendLine gives an SVG element, and draw(register) for its line. It is there
+// also with no line. A screen reader does not get it: the value is already text.
+function trendLine() {
+  const part = (name) => document.createElementNS('http://www.w3.org/2000/svg', name);
+  const svg = part('svg');
+  svg.setAttribute('class', 'trend');
+  svg.setAttribute('aria-hidden', 'true');
+  // The box of the points, with 1 more above and below for half of the line.
+  svg.setAttribute('viewBox', '0 -1 100 22');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  const line = part('polyline');
+  line.setAttribute('vector-effect', 'non-scaling-stroke'); // The box is stretched, the line is not.
+  svg.append(line);
+  let drawn; // The page draws each second. The same register has the same line.
+  const draw = (register) => {
+    if (register === drawn) return;
+    drawn = register;
+    line.setAttribute('points', trendPoints(register.samples, 100, 20).join(' '));
+  };
+  return { svg, draw };
+}
 
 // setSized gives longer text a smaller size. Refer to widgets.css.
 function setSized(part, text, large, medium) {
