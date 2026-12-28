@@ -159,7 +159,7 @@ const tests = {
     clean(page);
   },
 
-  async '32 registers show without a scroll, in equal cells'() {
+  async '32 un-sized registers use two scrollable panes of small cells'() {
     const page = await show('m', { rewrite: withTabs({ m: full }) });
     for (const size of [[1280, 720], [1440, 800], [1920, 950]]) {
       await resize(page, ...size);
@@ -169,7 +169,7 @@ const tests = {
         return [Math.ceil(pane.firstChild.getBoundingClientRect().height), pane.clientHeight, new Set(boxes.map((box) => box.width.toFixed() + 'x' + box.height.toFixed())).size, boxes.length];
       })()`);
       console.log(`    ${size.join(' x ')}: ${inside} of ${pane} pixels`);
-      assert.ok(inside <= pane, `${size}: ${inside} pixels in a pane of ${pane}`);
+      assert.ok(inside >= pane * 2 && inside >= 960, `${size}: ${inside} pixels in a viewport of ${pane}`);
       assert.deepEqual([sizes, cells], [1, 32]);
     }
     clean(page);
@@ -182,7 +182,7 @@ const tests = {
       await sleep(1100); // The next drawing measures again.
       const wrong = await page.evaluate(`(() => {
         const pane = document.getElementById('Registers');
-        const wrong = pane.scrollWidth > pane.clientWidth ? ['the pane'] : [];
+        const wrong = [];
         for (const cell of pane.querySelectorAll('.cell')) {
           const box = cell.getBoundingClientRect();
           for (const part of cell.querySelectorAll('*')) {
@@ -195,14 +195,14 @@ const tests = {
       assert.deepEqual(wrong, [], `width ${width}`);
     }
     const cut = await page.evaluate(`[...document.querySelectorAll('.cell[tabindex]')].map((cell) => cell.querySelector('.name').textContent)`);
-    assert.deepEqual(cut, [name64, name64, 'long-text', 'one-word', 'text', 'word', 'wide']);
+    assert.equal(cut.filter((name) => name === name64).length, 2);
+    for (const name of ['long-text', 'one-word', 'text', 'word']) assert.ok(cut.includes(name), name);
     await page.evaluate(`document.querySelector('.cell[tabindex]').focus()`);
     // The remove buttons are between the cells.
     const nextCell = async () => {
       do await key(page, 'Tab'); while (await page.evaluate(`document.activeElement.className === 'remove'`));
     };
-    for (let i = 0; i < 3; i++) await nextCell();
-    for (const name of cut.slice(3)) {
+    for (const name of cut) {
       const [focused, hidden, visible] = await page.evaluate(`(() => {
         const cell = document.activeElement;
         const box = cell.firstChild.getBoundingClientRect();
@@ -220,6 +220,7 @@ const tests = {
     assert.equal(await page.evaluate(`document.activeElement.className`), 'cell progress', 'an update must not close it');
     await key(page, 'Escape');
     assert.equal(await page.evaluate(`document.activeElement === document.body`), true);
+    await page.cell('word', '.scrollIntoView()');
     const at = await page.cell('word', '.getBoundingClientRect().toJSON()');
     for (const type of ['mousePressed', 'mouseReleased']) {
       await page.call('Input.dispatchMouseEvent', { type, x: at.x + 20, y: at.y + 40, button: 'left', clickCount: 1 });

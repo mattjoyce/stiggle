@@ -191,20 +191,21 @@ async function looks() {
   const check = async () => {
     const sizes = await page.evaluate(`[...document.querySelectorAll('.clock .value')].map((part) => ({
       cut: part.scrollWidth > part.clientWidth, digits: getComputedStyle(part).fontVariantNumeric,
-      width: part.closest('.cell').clientWidth,
+      font: parseFloat(getComputedStyle(part).fontSize), width: part.closest('.cell').clientWidth,
     }))`);
     assert.equal(sizes.length, 7);
-    assert.ok(sizes.every(({ cut, digits }) => !cut && digits === 'tabular-nums'), JSON.stringify(sizes));
+    assert.ok(sizes.every(({ cut, digits, font, width }, i) =>
+      (i >= 5 && width < 220 || !cut) && digits === 'tabular-nums' && font >= 12), JSON.stringify(sizes));
     return sizes[0].width;
   };
   assert.equal(await page.evaluate(`${selector('version')}.querySelector('.value').textContent`), JSON.stringify({ deadline: markup }));
   assert.equal(await page.evaluate(`document.querySelectorAll('#Registers img, #Registers [aria-live], #Registers [role="status"], #Registers [role="alert"]').length`), 0);
   for (const theme of ['dark', 'light']) {
     await page.theme(theme);
-    for (const [size, width] of [['small', 1024], ['large', 390]]) {
-      await resize(width, size === 'large' ? 960 : 720);
+    for (const [size, width] of [['wide', 1024], ['phone', 390]]) {
+      await resize(width, 960);
       const cell = await check();
-      assert.ok(size === 'small' ? cell < 220 : cell > 350, `cell is ${cell}px`);
+      assert.ok(Math.abs(cell - width / 4) < 2, `cell is ${cell}px`);
       if (shots) writeFileSync(path.join(shots, `clock-${theme}-${size}.png`), await page.screenshot());
     }
   }
@@ -217,7 +218,16 @@ async function looks() {
     await split.updateComplete;
     split.position = 10;
   })()`);
-  await until('a narrow pane beside the log', async () => (await check()) < 100);
+  await until('a narrow pane beside the log', () => page.evaluate(`document.getElementById('Registers').clientWidth < 90`));
+  assert.equal(await check(), 92);
+  const backup = selector('backup');
+  await until('the long clock can get the focus', () => page.evaluate(`${backup}.tabIndex === 0`));
+  assert.equal(await page.evaluate(`(() => {
+    const cell = ${backup};
+    cell.focus();
+    const clock = cell.querySelector('.value');
+    return clock.scrollWidth === clock.clientWidth;
+  })()`), true);
   clean(page);
 }
 

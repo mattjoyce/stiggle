@@ -255,17 +255,21 @@ const measure = `(() => {
 })()`;
 
 // outside gives the stale cells whose age is not fully visible in its cell, is
-// not beside the source, or leaves too little of the name.
+// not beside or below the source, or leaves too little of the name.
 const outside = (touch) => `[...document.querySelectorAll('.stale')].filter((cell) => {
   const card = cell.firstChild.getBoundingClientRect();
   const age = cell.querySelector('.age');
   const box = age.getBoundingClientRect();
   const name = cell.querySelector('.name');
+  const source = cell.querySelector('.source').getBoundingClientRect();
   const button = cell.querySelector('.remove').getBoundingClientRect();
+  const beside = Math.abs(box.top - source.top) < 1 && box.left - source.right <= 9;
+  const below = Math.abs(box.left - source.left) < 1 && Math.abs(box.top - source.bottom) < 1;
+  const overlapsButton = box.right > button.left && box.top < button.bottom && box.bottom > button.top;
   return !/^(20 min|1 h 20 min|2 days) ago$/.test(age.textContent) || box.width === 0 || age.scrollWidth > age.clientWidth ||
     box.left < card.left || box.right > card.right || box.top < card.top || box.bottom > card.bottom ||
-    box.left - cell.querySelector('.source').getBoundingClientRect().right > 9 ||
-    (name.scrollWidth > name.clientWidth && name.clientWidth < 60) || (${touch} && box.right > button.left);
+    (!beside && !below) || (name.scrollWidth > name.clientWidth && name.clientWidth < 60) ||
+    (${touch} && overlapsButton);
 }).map((cell) => cell.innerText)`;
 
 // The screenshots are for a person. They check nothing.
