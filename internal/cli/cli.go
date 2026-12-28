@@ -16,6 +16,7 @@ import (
 	"github.com/mattjoyce/stiggle/internal/every"
 	"github.com/mattjoyce/stiggle/internal/serve"
 	"github.com/mattjoyce/stiggle/internal/settings"
+	"github.com/mattjoyce/stiggle/internal/tempstate"
 )
 
 const usage = `Usage:
@@ -32,6 +33,7 @@ const usage = `Usage:
   stiggle use       <tab>
   stiggle tabs
   stiggle pipe
+  stiggle hook      (reads a Claude Code hook event from stdin)
   stiggle serve
   stiggle version
 
@@ -72,7 +74,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runClient(args, at, process{
 		stdin: stdin, stdout: stdout, stderr: stderr,
 		lookupEnv: os.LookupEnv, workDir: workDir, hostname: os.Hostname,
-		every: every.Dir(), now: time.Now,
+		every: every.Dir(), hookDir: tempstate.Dir("stiggle-hook"), now: time.Now,
 	})
 }
 
@@ -109,7 +111,7 @@ func wantsHelp(args []string, at int) bool {
 
 func known(name string) bool {
 	switch name {
-	case "progress", "counter", "status", "timer", "countdown", "text", "log", "end", "rm", "use", "tabs", "pipe":
+	case "progress", "counter", "status", "timer", "countdown", "text", "log", "end", "rm", "use", "tabs", "pipe", "hook":
 		return true
 	}
 	return false

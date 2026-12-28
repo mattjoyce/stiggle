@@ -1,0 +1,394 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mattjoyce/stiggle/internal/api"
+	"github.com/mattjoyce/stiggle/internal/client"
+	"github.com/mattjoyce/stiggle/internal/state"
+	"github.com/mattjoyce/stiggle/internal/tempstate"
+)
+
+const (
+	hookParent = "AAAAAAAA-1111"
+	hookChild  = "BBBBBBBB-2222"
+	parentName = "claude-aaaaaaaa"
+	childName  = "claude-bbbbbbbb"
+)
+
+func hookJSON(event, session, fields string) string {
+	return fmt.Sprintf(`{"hook_event_name":%q,"session_id":%q%s}`, event, session, fields)
+}
+
+func (w *writer) hookEvent(event, session, fields string) {
+	w.t.Helper()
+	if code, out := w.run(hookJSON(event, session, fields), "hook"); code != 0 || out != "" {
+		w.t.Fatalf("%s = %d, %q", event, code, out)
+	}
+}
+
+func (w *writer) hookStatus(name, mode, text string) {
+	w.t.Helper()
+	if got, want := w.value("work", name), (state.Status{State: mode, Text: text}); got != want {
+		w.t.Errorf("%s status = %+v, want %+v", name, got, want)
+	}
+}
+
+func TestHookSessionLifecycle(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	if code, _ := w.run("", "use", "work", "--strict"); code != 0 {
+		t.Fatal("could not write .stiggle")
+	}
+	w.hookEvent("UserPromptSubmit", hookParent, "")
+	w.env["STIGGLE_SOURCE"] = parentName // A nested Claude Code inherits this.
+	w.hookEvent("UserPromptSubmit", hookChild, "")
+	w.hookStatus(parentName, "running", "")
+	w.hookStatus(childName, "running", "")
+
+	w.hookEvent("Stop", hookChild, `,"background_tasks":[]`)
+	w.hookStatus(childName, "idle", "")
+	for _, source := range w.tab("work").Sources {
+		if source.Ended != (source.Name == childName) {
+			t.Errorf("after Stop: %+v", source)
+		}
+	}
+	w.hookEvent("PostToolBatch", hookChild, "")
+	w.hookEvent("Stop", hookChild, `,"background_tasks":[{"description":"local task detail"}]`)
+	w.hookStatus(childName, "running", "Background work")
+	for _, source := range w.tab("work").Sources {
+		if source.Ended {
+			t.Errorf("after background Stop: %+v", source)
+		}
+	}
+
+	w.hookEvent("StopFailure", hookChild, `,"error_details":"local error detail"`)
+	w.hookStatus(childName, "error", "The turn failed")
+	w.hookEvent("SessionEnd", hookChild, "")
+	tab := w.tab("work")
+	if len(tab.Registers) != 1 || tab.Registers[0].Name != parentName {
+		t.Errorf("registers after SessionEnd: %+v", tab.Registers)
+	}
+	for _, source := range tab.Sources {
+		if source.Ended != (source.Name == childName) {
+			t.Errorf("after SessionEnd: %+v", source)
+		}
+	}
+}
+
+func TestHookWaitsForEachAgent(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	const sub = `,"agent_id":"../subagent","tool_name":"Bash"`
+	w.hookEvent("PermissionRequest", hookParent, sub)
+	w.hookStatus(parentName, "blocked", "Permission: Bash")
+	// Notification refreshes the existing wait. It must not make a main marker.
+	w.hookEvent("Notification", hookParent, `,"notification_type":"permission_prompt"`)
+	w.hookStatus(parentName, "blocked", "Permission")
+	for _, event := range []string{"PostToolBatch", "UserPromptSubmit", "Stop", "StopFailure"} {
+		w.hookEvent(event, hookParent, "")
+		w.hookStatus(parentName, "blocked", "Permission")
+	}
+	w.hookEvent("SubagentStop", hookParent, sub)
+	w.hookStatus(parentName, "running", "")
+
+	w.hookEvent("PreToolUse", hookParent, `,"tool_name":"AskUserQuestion"`)
+	w.hookStatus(parentName, "blocked", "Question")
+	w.hookEvent("ElicitationResult", hookParent, sub)
+	w.hookStatus(parentName, "blocked", "Question")
+	// UserPromptSubmit only clears the main marker, even with an agent ID.
+	w.hookEvent("UserPromptSubmit", hookParent, sub)
+	w.hookStatus(parentName, "running", "")
+
+	w.hookEvent("Elicitation", hookParent, sub)
+	w.hookEvent("Notification", hookParent, `,"notification_type":"idle_prompt"`)
+	w.hookStatus(parentName, "blocked", "Question")
+	w.hookEvent("ElicitationResult", hookParent, sub)
+	w.hookStatus(parentName, "running", "")
+
+	w.hookEvent("Notification", hookParent, `,"notification_type":"permission_prompt"`)
+	w.hookStatus(parentName, "blocked", "Permission")
+	w.hookEvent("PostToolBatch", hookParent, sub)
+	w.hookStatus(parentName, "blocked", "Permission")
+	w.hookEvent("PermissionRequest", hookParent, sub)
+	w.hookEvent("Interrupt", hookParent, "")
+	w.hookStatus(parentName, "idle", "")
+	if !w.tab("work").Sources[0].Ended {
+		t.Error("Interrupt did not end the source")
+	}
+	w.hookEvent("UserPromptSubmit", hookParent, "")
+	w.hookStatus(parentName, "running", "")
+}
+
+func TestHookWithNoChosenTab(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	if code, out := w.run(hookJSON("SessionStart", hookParent, ""), "hook"); code != 0 ||
+		!strings.Contains(out, "No Stiggle tab is chosen") || !strings.Contains(out, "ask the user one time") {
+		t.Errorf("SessionStart = %d, %q", code, out)
+	}
+	for _, event := range []string{"UserPromptSubmit", "PermissionRequest", "Stop", "Interrupt", "SessionEnd"} {
+		w.hookEvent(event, hookParent, "")
+	}
+	if tabs := w.hub.Snapshot().Tabs; len(tabs) != 0 {
+		t.Fatalf("created a tab with no choice: %+v", tabs)
+	}
+	w.env["STIGGLE_SOURCE"] = parentName
+	w.ok("timer", "elapsed", "start")
+	w.ok("text", parentName, "keep")
+	w.hookEvent("SessionEnd", hookParent, "")
+	tab := w.tab("my-project")
+	if !tab.Sources[0].Ended || tab.Registers[0].Value.(state.Timer).Running {
+		t.Errorf("SessionEnd did not end the source on its default tab: %+v", tab)
+	}
+	if len(tab.Registers) != 2 || tab.Registers[1].Value != (state.Text{Value: "keep"}) {
+		t.Errorf("SessionEnd removed a register on an unchosen tab: %+v", tab.Registers)
+	}
+}
+
+func TestHookSessionStartUsesProjectDirectory(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, ".stiggle"), []byte("team.Work\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	envFile := filepath.Join(t.TempDir(), "env")
+	if err := os.WriteFile(envFile, []byte("export EXISTING=yes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.env["CLAUDE_PROJECT_DIR"] = project
+	w.env["CLAUDE_ENV_FILE"] = envFile
+	w.env["STIGGLE_SOURCE"] = parentName
+	var requests atomic.Int32
+	receiver := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))
+	t.Cleanup(receiver.Close)
+	w.env["STIGGLE_URL"] = receiver.URL
+	input := hookJSON("SessionStart", hookChild, fmt.Sprintf(`,"cwd":%q,"tool_input":{"secret":"local secret"}`, w.dir))
+	code, out := w.run(input, "hook")
+	if want := "Stiggle shows this session on tab team.work.\nUse the stiggle skill to report work with several steps.\n"; code != 0 || out != want {
+		t.Errorf("SessionStart = %d, %q", code, out)
+	}
+	if data, err := os.ReadFile(envFile); err != nil || string(data) != "export EXISTING=yes\nexport STIGGLE_SOURCE="+childName+"\n" {
+		t.Errorf("environment file = %q, %v", data, err)
+	}
+	if requests.Load() != 0 {
+		t.Error("SessionStart used the network")
+	}
+}
+
+func TestHookSendsOnlyAllowedFields(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	endpoint := api.New(w.hub)
+	requests := make(chan string, 16)
+	receiver := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, req *http.Request) {
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		requests <- req.Method + " " + req.URL.RequestURI() + " " + string(body)
+		req.Body = io.NopCloser(strings.NewReader(string(body)))
+		endpoint.ServeHTTP(out, req)
+	}))
+	t.Cleanup(receiver.Close)
+	w.env["STIGGLE_URL"] = receiver.URL
+
+	const details = `,"tool_name":"Bash","tool_input":{"command":"secret-token-here"},"prompt":"private prompt","message":"private message"`
+	w.hookEvent("PermissionRequest", hookParent, details)
+	// A real batch can contain many megabytes of tool input and results.
+	batch := `,"tool_calls":[{"tool_response":"` + strings.Repeat("private response ", 300000) + `"}]`
+	w.hookEvent("PostToolBatch", hookParent, batch)
+	for _, input := range []string{
+		"", "null", "{", `{"hook_event_name":"Stop"}`,
+		hookJSON("Stop", hookParent, `,"background_tasks":13`),
+		hookJSON("Stop", hookParent, "") + "{}",
+		hookJSON("OtherEvent", hookParent, details),
+		hookJSON("PreToolUse", hookParent, details),
+	} {
+		if code, out := w.run(input, "hook"); code != 0 || out != "" {
+			t.Errorf("invalid or ignored event = %d, %q", code, out)
+		}
+	}
+	if len(requests) != 2 {
+		t.Fatalf("received %d requests, want 2", len(requests))
+	}
+	for _, want := range []string{
+		`PUT /api/tabs/work/reg/claude-aaaaaaaa {"source":"claude-aaaaaaaa","state":"blocked","text":"Permission: Bash","type":"status"}`,
+		`PUT /api/tabs/work/reg/claude-aaaaaaaa {"source":"claude-aaaaaaaa","state":"running","type":"status"}`,
+	} {
+		if got := <-requests; got != want {
+			t.Errorf("request = %q, want %q", got, want)
+		}
+	}
+	w.hookStatus(parentName, "running", "")
+}
+
+func TestHookRejectsOversizeInput(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	input := hookJSON("UserPromptSubmit", hookParent, "") + strings.Repeat(" ", maxHookInput)
+	if code, out := w.run(input, "hook"); code != 0 || out != "" {
+		t.Errorf("oversize input = %d, %q", code, out)
+	}
+	if len(w.hub.Snapshot().Tabs) != 0 {
+		t.Error("oversize input changed the server")
+	}
+}
+
+func TestHookWithoutServer(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	var config net.ListenConfig
+	listener, err := config.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.env["STIGGLE_TAB"] = "work"
+	w.env["STIGGLE_URL"] = "http://" + address
+	start := time.Now()
+	w.hookEvent("SessionEnd", hookParent, "")
+	if elapsed := time.Since(start); elapsed > client.Limit {
+		t.Errorf("hook took %v with the server down", elapsed)
+	}
+}
+
+func TestHookRequestBudget(t *testing.T) {
+	t.Parallel()
+	for _, firstReplies := range []bool{false, true} {
+		t.Run(fmt.Sprintf("first-replies-%t", firstReplies), func(t *testing.T) {
+			t.Parallel()
+			w := newWriter(t)
+			w.env["STIGGLE_TAB"] = "work"
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, req *http.Request) {
+				_, _ = io.Copy(io.Discard, req.Body)
+				if requests.Add(1) == 1 && firstReplies {
+					// Leave part of the hook's budget for the second request.
+					timer := time.NewTimer(650 * time.Millisecond)
+					defer timer.Stop()
+					select {
+					case <-req.Context().Done():
+						return
+					case <-timer.C:
+					}
+					_, _ = io.WriteString(out, `{"ok":true,"warnings":[]}`)
+					return
+				}
+				<-req.Context().Done()
+			}))
+			t.Cleanup(server.Close)
+			w.env["STIGGLE_URL"] = server.URL
+			start := time.Now()
+			w.hookEvent("SessionEnd", hookParent, "")
+			if elapsed := time.Since(start); elapsed < client.Limit-50*time.Millisecond || elapsed > client.Limit+350*time.Millisecond {
+				t.Errorf("hook took %v, want one shared %v budget", elapsed, client.Limit)
+			}
+			want := int32(1)
+			if firstReplies {
+				want = 2
+			}
+			if got := requests.Load(); got != want {
+				t.Errorf("sent %d requests, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestHookPatienceIncludesInput(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	input, writer := io.Pipe()
+	defer func() { _ = writer.Close() }()
+	defer func() { _ = input.Close() }()
+	p := w.process("", io.Discard, io.Discard)
+	p.stdin = input
+	start := time.Now()
+	if code := runClient([]string{"hook"}, 0, p); code != 0 {
+		t.Errorf("hook returned %d with no input", code)
+	}
+	if elapsed := time.Since(start); elapsed > patience+350*time.Millisecond {
+		t.Errorf("hook waited %v for input", elapsed)
+	}
+}
+
+func TestHookWaitFiles(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	p := w.process("", io.Discard, io.Discard)
+	const oldID = "../../old-session"
+	w.hookEvent("Elicitation", oldID, `,"agent_id":"../old-agent"`)
+	oldDir := filepath.Join(p.hookDir, hookSessionPrefix+tempstate.Key(oldID))
+	marker := filepath.Join(oldDir, hookAgentPrefix+tempstate.Key("../old-agent"))
+	if info, err := os.Stat(marker); err != nil || info.Size() != 0 {
+		t.Fatalf("expected an empty hashed marker, got %v, %v", info, err)
+	}
+	old := w.now.Add(-hookMaxAge - time.Hour)
+	if err := os.Chtimes(oldDir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	w.hookEvent("Elicitation", hookParent, "")
+	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
+		t.Errorf("old marker directory was not cleaned: %v", err)
+	}
+	w.hookEvent("SessionEnd", hookParent, "")
+	current := filepath.Join(p.hookDir, hookSessionPrefix+tempstate.Key(hookParent))
+	if _, err := os.Stat(current); !os.IsNotExist(err) {
+		t.Errorf("SessionEnd did not forget its waits: %v", err)
+	}
+
+	// The wait directory is unusable. The status still goes to the server.
+	if err := os.Remove(p.hookDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.hookDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.hookEvent("Elicitation", hookParent, "")
+	w.hookStatus(parentName, "blocked", "Question")
+	w.hookEvent("ElicitationResult", hookParent, "")
+	w.hookStatus(parentName, "running", "")
+}
+
+func TestHookIsNotAPipeCommand(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	if code, out := w.run("hook\n", "pipe", "--strict"); code != 1 || !strings.Contains(out, "unknown command") {
+		t.Errorf("pipe hook = %d, %q", code, out)
+	}
+	if code, out := w.run("", "-h"); code != 0 || !strings.Contains(out, "stiggle hook") {
+		t.Errorf("usage does not show hook: %d, %q", code, out)
+	}
+}
+
+func TestHookDoesNotSendAfterCancellation(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	p := w.process("", io.Discard, io.Discard)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	p.sendHook(ctx, "work", parentName, true, hookReport{state: "idle", end: true})
+	if len(w.hub.Snapshot().Tabs) != 0 {
+		t.Error("canceled hook sent an update")
+	}
+}

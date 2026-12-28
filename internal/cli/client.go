@@ -32,6 +32,7 @@ type process struct {
 	workDir        func() (string, error)
 	hostname       func() (string, error)
 	every          string // the directory for --every
+	hookDir        string // the directory for Claude Code waits
 	now            func() time.Time
 }
 
@@ -44,6 +45,12 @@ func runClient(args []string, at int, p process) int {
 	verb := ""
 	if at >= 0 {
 		verb = args[at]
+	}
+	if verb == "hook" {
+		if len(args) == 1 {
+			p.runHook()
+		}
+		return 0
 	}
 	if verb == "pipe" && !wantsHelp(args, at) {
 		return exitCode(args, runPipe(slices.Concat(args[:at], args[at+1:]), p))

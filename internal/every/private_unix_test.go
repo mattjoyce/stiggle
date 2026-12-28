@@ -14,11 +14,11 @@ func TestDirectoryIsPrivate(t *testing.T) {
 	dir := state(t)
 	check(t, dir, "a", 0, true, false)
 	info, err := os.Lstat(dir)
-	if err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatalf("mode = %v, %v", info.Mode(), err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := private(info, os.Getuid()+1); err == nil {
-		t.Error("a directory of a different user was accepted")
+	if info.Mode().Perm() != 0o700 {
+		t.Fatalf("mode = %v", info.Mode())
 	}
 	if err := os.Chmod(dir, 0o770); err != nil {
 		t.Fatal(err)

@@ -122,6 +122,7 @@ func (w *writer) process(input string, stdout, stderr io.Writer) process {
 		workDir:   func() (string, error) { return w.dir, nil },
 		hostname:  func() (string, error) { return "box.example", nil },
 		every:     w.tmp,
+		hookDir:   filepath.Join(filepath.Dir(w.tmp), "hook"),
 		now:       func() time.Time { return w.now },
 	}
 }

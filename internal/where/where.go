@@ -36,9 +36,17 @@ type Place struct {
 // the server corrects it and warns. A name that Find makes from a directory is
 // correct already: the writer cannot act on a warning about it.
 func Find(in Input) (Place, []string) {
+	place, _, warnings := FindWithChoice(in)
+	return place, warnings
+}
+
+// FindWithChoice also reports whether an option, the environment, or a usable
+// .stiggle file set the tab.
+func FindWithChoice(in Input) (Place, bool, []string) {
 	place, all := Given(in)
+	chosen := place.Tab != ""
 	if all {
-		return place, nil
+		return place, chosen, nil
 	}
 
 	var work, project string
@@ -50,12 +58,12 @@ func Find(in Input) (Place, []string) {
 
 	var warnings []string
 	if place.Tab == "" {
-		place.Tab, warnings = findTab(work, project)
+		place.Tab, chosen, warnings = findTab(work, project)
 	}
 	if place.Source == "" {
 		place.Source = makeSource(in.Hostname, dirName(project, name.Source))
 	}
-	return place, warnings
+	return place, chosen, warnings
 }
 
 // Given gives the names from the options and the environment. all is false if
@@ -76,21 +84,21 @@ func given(in Input, option, variable string) string {
 	return strings.TrimSpace(v)
 }
 
-func findTab(work, project string) (string, []string) {
+func findTab(work, project string) (string, bool, []string) {
 	var warnings []string
 	if project != "" {
 		tab, warning := readTab(filepath.Join(project, fileName))
 		if tab != "" {
-			return tab, nil
+			return tab, true, nil
 		}
 		if warning != "" {
 			warnings = append(warnings, warning)
 		}
 	}
 	if tab := dirName(work, name.Tab); tab != "" {
-		return tab, warnings
+		return tab, false, warnings
 	}
-	return unnamed, append(warnings, "The work directory gives no tab name, so the tab is \""+unnamed+
+	return unnamed, false, append(warnings, "The work directory gives no tab name, so the tab is \""+unnamed+
 		"\"; run 'stiggle use <tab>' to set the tab.")
 }
 

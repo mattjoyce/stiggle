@@ -1,6 +1,6 @@
 //go:build !unix
 
-package every
+package tempstate
 
 import "io/fs"
 

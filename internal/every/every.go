@@ -6,16 +6,15 @@
 package every
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mattjoyce/stiggle/internal/tempstate"
 )
 
 const (
@@ -26,11 +25,7 @@ const (
 
 // Dir gives the default directory of this user below the temporary directory.
 func Dir() string {
-	dir := "stiggle-every"
-	if uid := os.Getuid(); uid >= 0 { // Windows has none, and a temp directory for each user
-		dir += "-" + strconv.Itoa(uid)
-	}
-	return filepath.Join(os.TempDir(), dir)
+	return tempstate.Dir("stiggle-every")
 }
 
 // Allow says whether to send now. It is false if the last recorded send for the
@@ -41,11 +36,10 @@ func Dir() string {
 // error is a warning for the writer. Two processes at the same time can both
 // send.
 func Allow(dir, key string, every time.Duration, now time.Time) (send bool, err error) {
-	if err := prepare(dir); err != nil {
+	if _, err := tempstate.OpenDir(dir); err != nil {
 		return true, fmt.Errorf("--every has no effect because %q cannot be used; remove it: %w", dir, err)
 	}
-	sum := sha256.Sum256([]byte(key))
-	path := filepath.Join(dir, hex.EncodeToString(sum[:])+suffix)
+	path := filepath.Join(dir, tempstate.Key(key)+suffix)
 
 	info, err := os.Lstat(path)
 	isNew := errors.Is(err, fs.ErrNotExist)
@@ -70,22 +64,6 @@ func Allow(dir, key string, every time.Duration, now time.Time) (send bool, err 
 		clean(dir, now)
 	}
 	return true, nil
-}
-
-// prepare makes the directory and makes sure that no different user can change
-// what is in it.
-func prepare(dir string) error {
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return errors.New("it is not a directory")
-	}
-	return private(info, os.Getuid())
 }
 
 func create(path string) error {
