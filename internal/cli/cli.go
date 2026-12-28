@@ -48,7 +48,7 @@ STIGGLE_URL is the address of the server. Default: http://localhost:8470
 // Run handles command-line arguments and returns the exit code.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	at := commandIndex(args)
-	if at >= 0 && args[at] == "serve" {
+	if at >= 0 && args[at] == "serve" && !fromWriter(args[:at]) {
 		return runServe(slices.Concat(args[:at], args[at+1:]), stdout, stderr)
 	}
 	// A supervisor must not read a mistake in an option before serve as success.
@@ -108,15 +108,19 @@ func commandIndex(args []string) int {
 	return -1
 }
 
-// asksForServer finds the word serve, but not as a value of an option that only
-// a writer uses: serve can be the name of a tab.
+// asksForServer finds the word serve in a command with a mistake.
 func asksForServer(options []string) bool {
-	for i, option := range options {
-		if option == "serve" && (i == 0 || !clientOption(options[i-1])) {
-			return true
-		}
-	}
-	return false
+	i := slices.Index(options, "serve")
+	return i >= 0 && !fromWriter(options[:i])
+}
+
+// fromWriter is true if there is an option that serve does not have. The word
+// serve after it is then text or a name, perhaps because a variable was empty.
+func fromWriter(before []string) bool {
+	return slices.ContainsFunc(before, func(word string) bool {
+		option, _, _ := strings.Cut(word, "=")
+		return option == "--strict" || clientOption(option)
+	})
 }
 
 func clientOption(option string) bool {

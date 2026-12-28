@@ -53,7 +53,8 @@ export function pick({ tabs, removed }, hash, shown) {
   if (members.some((tab) => tab.name !== target.name)) {
     // Without the slash, a tab with that exact name can still come (back).
     if (target.group) return { tab: members[0], notice: '', stay: false };
-    return { tab: members.find((tab) => tab.name === shown) ?? members[0], notice: '', stay: true };
+    const inGroup = shown !== null && groupOf(shown) === target.name;
+    return { tab: inGroup ? nearest() : members[0], notice: '', stay: true };
   }
 
   return { tab: nearest(), notice: 'Tab or group not found', stay: true };

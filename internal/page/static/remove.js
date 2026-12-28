@@ -27,6 +27,7 @@ export function createRemoval(tools) {
   document.body.append(dialog);
 
   let tab = null;
+  let ready = false; // false from the loss of the connection to the next drawing
   let path = null; // What the dialog removes, or null if it only shows a fault.
 
   function ask(label, text, target) {
@@ -51,10 +52,12 @@ export function createRemoval(tools) {
   }
 
   clear.button.addEventListener('click', () => {
+    if (!ready) return;
     const lines = tab.log.length;
     ask(`Remove the log of ${tab.name}?`, `This removes ${lines} ${lines === 1 ? 'line' : 'lines'}. You cannot undo it.`, `${address(tab.name)}/log`);
   });
   drop.button.addEventListener('click', () => {
+    if (!ready) return;
     const count = tab.registers.length;
     ask(`Remove tab ${tab.name}?`, `This removes ${count} ${count === 1 ? 'register' : 'registers'} and the log. You cannot undo it. A writer that continues makes the tab again.`, address(tab.name));
   });
@@ -66,20 +69,24 @@ export function createRemoval(tools) {
 
   return {
     register(tabName, name) {
+      if (!ready) return;
       const target = `${address(tabName)}/reg/${encodeURIComponent(name)}`;
       if (touch.matches) ask(`Remove ${name}?`, 'You cannot undo it. The next update makes it again.', target);
       else remove(target);
     },
     // After a connection is lost, the same name can be a new thing, so a question
-    // is no longer valid. Call this at once: a drawing comes too late. A removal
+    // is no longer valid, and the values on the page are old. Call this at once: a
+    // drawing comes too late. A removal
     // that is on its way continues, and tells its result.
     disconnected() {
+      ready = false;
       if (!dialog.open || path === null || confirm.disabled) return;
       path = null;
       dialog.open = false;
     },
     update(view) {
       tab = view.tab;
+      ready = view.live;
       const name = tab?.name ?? '';
       clear.show(tab !== null && view.live && tab.log.length > 0, `Remove the log of ${name}`);
       drop.show(tab !== null && view.live, `Remove tab ${name}`);

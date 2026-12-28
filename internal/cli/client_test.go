@@ -411,7 +411,8 @@ func TestPipeReports(t *testing.T) {
 // The word serve in a mistake of a writer must not stop the script.
 func TestServeInAScript(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"typo", "serve"}, {"typo", "--tab", "x", "serve"}, {"--", "serve"}, {"--tab", "serve", "typo"}, {"--source", "serve"}, {"---tab", "log", "serve"}, {"--tab", "--", "serve"}} {
+	for _, args := range [][]string{{"typo", "serve"}, {"typo", "--tab", "x", "serve"}, {"--", "serve"}, {"--tab", "serve", "typo"}, {"--source", "serve"}, {"---tab", "log", "serve"}, {"--tab", "--", "serve"},
+		{"--tab", "--source", "log", "serve"}, {"--tab=x", "serve"}, {"--tab", "x", "serve"}} {
 		var out bytes.Buffer
 		if code := Run(args, nil, &out, &out); code != 0 || out.Len() == 0 {
 			t.Errorf("Run(%q) = %d, %q", args, code, out.String())

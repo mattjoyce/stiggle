@@ -626,6 +626,6 @@ Contents: section 11.
 | 54 | What does the page do when its tab is missing after a restart? | It keeps the address, says that the tab is not found and shows it when it comes back. Only an event that removes the tab moves the user to the tab beside it. |
 | 55 | Does a selection of the current group add an entry for Back? | Yes, one that shows no change. This is satisfactory until R6 gives the address of a group its own view. |
 | 56 | Why does `pipe` not discard input that it cannot keep while it starts? | That would lose counts. The wait is not longer than the limit of all other commands. |
-| 57 | Can the sum of a counter depend on the sequence of its `inc` commands? | Only above 2^53 or with fractions, in the last digits. The server uses the same type of number, so the limit is not new. |
+| 57 | Can the sum of a counter depend on the sequence of its `inc` commands? | Only with fractions, or if a value on the way is above 2^53. The difference is in the last digits. The server uses the same type of number, so the limit is not new. |
 
 Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 57 are from 2026-12-28.

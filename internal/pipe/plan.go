@@ -13,6 +13,10 @@ import (
 // values.
 const maxWaiting = 1024
 
+// Below maxExact, each whole number has its own float64. The number after it is
+// rounded to it.
+const maxExact = 1 << 53
+
 // plan is all that waits, in steps. Each step but the last ends with an event
 // such as status or end, and all in a step is sent before its event. Commands
 // are combined when they arrive, not when they are sent. Thus a quick writer or
@@ -217,7 +221,7 @@ func (p *plan) combine(s *step, v waiting) {
 
 // increase gives one command with the result of old and then inc. That is not
 // possible for two sources, because each must be seen, or for a sum that is too
-// large, because the server must reject only the inc.
+// large to be exact.
 func increase(old, inc update.Command) (update.Command, bool) {
 	if old.Source != inc.Source {
 		return old, false
@@ -228,7 +232,7 @@ func increase(old, inc update.Command) (update.Command, bool) {
 	}
 	inc.Set = old.Set
 	inc.Value += old.Value
-	return inc, !math.IsInf(inc.Value, 0)
+	return inc, math.Abs(inc.Value) < maxExact
 }
 
 // next removes the next command to send. If all must wait, it gives the time to

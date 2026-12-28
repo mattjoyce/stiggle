@@ -103,8 +103,12 @@ async function checkProgram() {
   const version = reply?.ok && reply.headers.get('ETag');
   // A proxy can add a mark to the tag, or replace it. Then a new load does not
   // help, so there is only one for each tag.
-  if (!version || version.includes(document.documentElement.dataset.version)) return;
+  if (!version) return;
   try {
+    if (version.includes(document.documentElement.dataset.version)) {
+      sessionStorage.removeItem(LOADED_FOR);
+      return;
+    }
     if (sessionStorage.getItem(LOADED_FOR) === version) return;
     sessionStorage.setItem(LOADED_FOR, version);
   } catch {

@@ -235,6 +235,7 @@ func TestCounterCoalescing(t *testing.T) {
 			[]update.Command{counter("other", 1, false), inc(2)}},
 		{"a set stays first", []update.Command{set(4), counter("other", 1, false), inc(1), counter("other", 1, false), inc(1)},
 			[]update.Command{set(4), counter("other", 2, false), inc(2)}},
+		{"not exact", []update.Command{inc(1 << 53), inc(1)}, []update.Command{inc(1 << 53), inc(1)}},
 		{"overflow", []update.Command{largest, largest}, []update.Command{largest, largest}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -646,6 +647,28 @@ func TestAfterTheEnd(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A retry must have its turn also if the first failure is near the end.
+func TestRetryAfterTheEnd(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		n := 0
+		s := start(t, commandsByLine(update.Command{Verb: update.Status, Tab: "batch", Name: "state", State: "running"}),
+			func(ctx context.Context, _ update.Command) error {
+				if n++; n > 1 {
+					return nil
+				}
+				<-ctx.Done()
+				return ctx.Err()
+			})
+		s.write(t, "0\n")
+		time.Sleep(700 * time.Millisecond)
+		s.finish(t, false)
+		if n != 2 {
+			t.Errorf("%d attempts, want 2", n)
+		}
+	})
 }
 
 // If only log lines wait, Run ends when their time is over. A slow last command

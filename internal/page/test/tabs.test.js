@@ -61,5 +61,7 @@ test('an address without a slash waits for the tab, also when its group exists',
   const state = (...names) => ({ tabs: list(...names), removed: [] });
   assert.deepEqual(choose(state('a.b'), '#a', 'a'), { tab: { name: 'a.b' }, notice: '', stay: true });
   assert.deepEqual(choose(state('a.a', 'a.b'), '#a', 'a.b'), { tab: { name: 'a.b' }, notice: '', stay: true });
+  assert.deepEqual(choose(state('a.a', 'a.b'), '#a', null).tab, { name: 'a.a' });
+  assert.deepEqual(choose({ ...state('a.a', 'a.d'), removed: ['a.c'] }, '#a', 'a.c').tab, { name: 'a.d' });
   assert.deepEqual(choose(state('a', 'a.b'), '#a', 'a.b'), { tab: { name: 'a' }, notice: '', stay: false });
 });

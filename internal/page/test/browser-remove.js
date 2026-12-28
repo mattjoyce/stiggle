@@ -103,12 +103,16 @@ try {
   await page.evaluate(`{
     const real = window.requestAnimationFrame;
     window.requestAnimationFrame = (step) => (step.name === 'draw' ? (window.held = step, 0) : real(step));
-    window.release = () => { window.requestAnimationFrame = real; held?.(); };
+    window.release = () => { window.requestAnimationFrame = real; window.held?.(); };
   }`);
   server.kill();
   await once(server, 'exit');
   await until('a lost connection closes the question', () => page.evaluate(`!${open}`));
   assert.equal(await page.evaluate(`document.body.classList.contains('old')`), false);
+  for (const selector of ['.remove-log', '.remove-tab', '.cell .remove']) {
+    await click(selector);
+    assert.equal(await page.evaluate(open), false, `${selector} does nothing on old values`);
+  }
   await page.evaluate('release()');
   await start(base.slice('http://'.length));
   await fill('solo');

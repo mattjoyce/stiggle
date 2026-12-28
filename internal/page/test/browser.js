@@ -244,14 +244,28 @@ const tests = {
     await until('the page shows values', () => page.evaluate(live));
     await sleep(500);
     assert.equal(page.loads, 2);
+    // The program goes back to the first version, and the user loads the page.
+    // Then the second version comes again.
+    version = '1'.repeat(32);
+    await page.evaluate('location.reload()');
+    await until('the user loads the page', () => page.loads === 3);
+    await until('the page shows values', () => page.evaluate(live));
+    await sleep(300);
+    version = '2'.repeat(32);
+    await stopServer();
+    await startServer(base.slice('http://'.length));
+    await fill();
+    await until('the page loads the second version again', () => page.loads === 4);
+    await until('the page shows values', () => page.evaluate(live));
+    await sleep(300);
     // A proxy that replaces the tag must not make the page load for ever.
     replaced = '"proxy"';
     await stopServer();
     await startServer(base.slice('http://'.length));
     await fill();
-    await until('the page loads one more time', () => page.loads === 3);
+    await until('the page loads one more time', () => page.loads === 5);
     await sleep(1500);
-    assert.equal(page.loads, 3);
+    assert.equal(page.loads, 5);
   },
 
   async 'the theme changes with the system, and all text is legible (T19)'() {

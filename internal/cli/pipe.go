@@ -149,7 +149,7 @@ func drain(in io.Reader) { _, _ = io.Copy(io.Discard, in) }
 
 // flushTime is how long pipe waits at its end for all its messages to be read.
 // The time limits of package pipe leave room for it.
-const flushTime = 300 * time.Millisecond
+const flushTime = 100 * time.Millisecond
 
 // maxMessages limits what pipe writes. A loop with a mistake makes the same
 // mistake in each line, and an agent must read the result.
