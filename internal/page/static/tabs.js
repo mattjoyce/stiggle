@@ -42,11 +42,15 @@ function openGroup(tabs, name) {
   return members.some((tab) => tab.name !== name) ? { name, tabs: members } : null;
 }
 
-// neighbour gives the tab beside a tab or a group that is not there.
+// neighbour gives the tab beside a tab or a group that is not there: in its
+// group, or else in the group beside it. The strip has the same sequence.
 function neighbour(tabs, name) {
-  const peers = membersOf(tabs, groupOf(name));
-  const choices = peers.length ? peers : tabs;
-  return choices.find((tab) => tab.name >= name) ?? choices.at(-1) ?? null;
+  const own = groupOf(name);
+  const groups = [...new Set(tabs.map((tab) => groupOf(tab.name)))].sort();
+  const group = groups.find((other) => other >= own) ?? groups.at(-1);
+  const members = membersOf(tabs, group);
+  if (group !== own) return members[0] ?? null;
+  return members.find((tab) => tab.name >= name) ?? members.at(-1);
 }
 
 // pick gives { tab, group, notice, stay }:

@@ -93,6 +93,7 @@ function draw() {
   const { tab, group, notice, stay } = pick(feed.state, location.hash, shown);
   shown = group ? { name: group.name, group: true } : tab && { name: tab.name, group: false };
   const view = { state: feed.state, tab, group, notice, stay, live: feed.live, now: feed.now(), since: feed.since };
+  const wasInGroup = byId('Group').contains(document.activeElement);
   let next = Infinity;
   fault = false;
   eachPart((part) => {
@@ -102,6 +103,8 @@ function draw() {
   byId('Split').hidden = tab === null;
   byId('Group').hidden = group === null;
   byId('Tools').hidden = group !== null; // They are for a log, a division and one tab.
+  // The user opened a tab from its heading, which is then not there any more.
+  if (wasInGroup && group === null) byId('Strip').querySelector('[aria-current="page"]')?.focus();
   eachPart((part) => part.measure?.());
   showConnection();
   clearTimeout(tick);

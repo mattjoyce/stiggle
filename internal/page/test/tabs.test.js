@@ -77,6 +77,7 @@ test('an open group stays until its last tab is removed, then the page shows the
   assert.deepEqual(after(list('a', 'z')), ['z', '', false]);
   assert.deepEqual(after(list('a')), ['a', '', false]);
   assert.deepEqual(after([]), [null, '', false]);
+  assert.deepEqual(after(list('k-tools', 'k.one')), ['k.one', '', false], 'the sequence of the groups, not of the full names');
   assert.deepEqual(after(list('a', 'z'), '#job'), ['z', '', false]);
 });
 

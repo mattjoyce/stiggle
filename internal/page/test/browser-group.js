@@ -399,6 +399,37 @@ const tests = {
     clean(page);
   },
 
+  async 'a text that the edge of its cell cuts also opens'() {
+    const text = 'Select a schema for the report. '.repeat(11).trim();
+    const page = await open('cut/', { rewrite: withTabs(() => Object.fromEntries(['cut.a', 'cut.b'].map((name) => [name, ['large', 'large', 'medium', 'small']
+      .map((size, i) => ({ name: `r${i}`, type: 'status', value: { state: 'blocked', text }, size }))]))) });
+    let cuts = 0;
+    for (let height = 520; height <= 900; height += 20) {
+      await resize(page, 1450, height);
+      await sleep(150);
+      const cells = await page.evaluate(`[...document.querySelectorAll('.cell')].map((cell) => {
+        const card = cell.firstChild;
+        return [cell.querySelector('.note').getBoundingClientRect().bottom > card.getBoundingClientRect().bottom + 5, cell.tabIndex === 0];
+      })`);
+      cuts += cells.filter(([cut]) => cut).length;
+      assert.ok(cells.every(([cut, opens]) => !cut || opens), `${height} pixels: ${JSON.stringify(cells)}`);
+    }
+    assert.ok(cuts > 0, 'the test has such a text');
+    clean(page);
+  },
+
+  async 'a tab that opens from its heading keeps the keyboard at its place'() {
+    await count('focus.a/x');
+    await count('focus.b/x');
+    const page = await open('focus/');
+    await page.evaluate(`[...document.querySelectorAll('.group-pane h2 a')][1].focus(); 0`);
+    await press(page, 'Enter', 13);
+    await page.evaluate(`document.activeElement.click(); 0`);
+    await become(page, { address: '#focus.b', current: 'focus,b', notice: '', shows: TAB });
+    assert.deepEqual(await page.evaluate(`[document.activeElement.textContent, document.activeElement.getAttribute('aria-current')]`), ['b', 'page']);
+    clean(page);
+  },
+
   async 'all text is 12 pixels or more on a phone and in a usual window'() {
     const page = await open('pipeline/', { rewrite: example(12) });
     for (const [width, height] of [[390, 844], [1440, 900]]) {
@@ -412,24 +443,28 @@ const tests = {
 
   async 'a fault in one pane shows in that pane, and the others continue'() {
     const bad = { toString: 1, valueOf: 1 }; // It cannot become text.
-    for (const tab of ['bad.a', 'bad.b', 'bad.c']) await count(`${tab}/x`);
+        for (const tab of ['bad.a', 'bad.b', 'bad.c', 'bad.d']) await count(`${tab}/x`);
     const rewrite = ({ url, body }) => {
       if (!url.endsWith('/api/state')) return;
       const state = JSON.parse(body);
       const { registers } = state.tabs.find(({ name }) => name === 'bad.b');
       Object.assign(registers[0], { type: 'status', value: { state: 'ok', text: bad } });
+      // The number shows, and then the line has the fault.
+      state.tabs.find(({ name }) => name === 'bad.d').registers[0].samples = [[bad, 1], [bad, 2]];
       return { body: JSON.stringify(state) };
     };
     const page = await open('bad/', { rewrite });
     const faults = `[...document.querySelectorAll('.group-pane')].map((pane) => pane.querySelector('.group-fault').checkVisibility())`;
-    assert.deepEqual(await page.evaluate(faults), [false, true, false]);
+    assert.deepEqual(await page.evaluate(faults), [false, true, false, true]);
     assert.equal(await page.evaluate(`document.getElementById('Connection').hidden && !document.body.classList.contains('old')`), true);
     for (const tab of ['bad.a', 'bad.c']) await count(`${tab}/x`, 55);
-    await until('the others show new values', () => page.evaluate(`[...document.querySelectorAll('.counter .value')].map((part) => part.textContent).join() === '55,55'`));
-    assert.deepEqual(await page.evaluate(faults), [false, true, false]);
+    await until('the others show new values', () => page.evaluate(`[...document.querySelectorAll('.counter .value')].map((part) => part.textContent).join() === '55,55,1'`));
+    await sleep(1200); // The next drawing must not hide a fault that is still there.
+    assert.deepEqual(await page.evaluate(faults), [false, true, false, true]);
     if (shots) writeFileSync(path.join(shots, 'group-fault.png'), await page.screenshot());
     await count('bad.b/x', 8);
-    await until('the pane is good again', async () => (await page.evaluate(faults)).join() === 'false,false,false');
+    await count('bad.d/x', 8);
+    await until('the panes are good again', async () => (await page.evaluate(faults)).join() === 'false,false,false,false');
     assert.ok(page.problems.length > 0 && page.problems.every((text) => text.includes('TypeError')), page.problems.join('\n'));
   },
 
@@ -452,7 +487,7 @@ const tests = {
     await until('the change', () => page.evaluate(`changed.size > 0`));
     await sleep(300);
     assert.deepEqual(await page.evaluate('[...changed]'), ['few']);
-    assert.ok(await page.evaluate('reads') <= 3 * 3, 'only the cells of that pane are measured');
+    assert.ok(await page.evaluate('reads') <= 3 * 4, 'only the cells of that pane are measured');
     clean(page);
   },
 
@@ -462,7 +497,7 @@ const tests = {
       (i, time) => ({ type: 'counter', value: { value: 1000 + i }, samples: Array.from({ length: 60 }, (_, n) => [at(time, (n - 60) * 1000), n % 7]) }),
       (i) => ({ type: 'status', value: { state: ['ok', 'running', 'warn', 'error'][i % 4], text: 'All checks passed' } }),
       () => ({ type: 'text', value: { value: 'Run the checks, then publish the report' } }),
-      (i, time) => ({ type: 'timer', value: { running: true, started: at(time, -i * 1000 - 300), elapsed_ms: 0 } }),
+      (i, time) => ({ type: 'timer', value: { running: true, started: at(time, -i * 1370 - 300), elapsed_ms: 0 } }),
     ];
     // The expected maximum, then the limits of the server.
     for (const [tabs, registers, limit] of [[30, 32, 50], [100, 100, 100]]) {
@@ -470,7 +505,7 @@ const tests = {
         `big.t${100 + t}`, Array.from({ length: registers }, (_, i) => ({ name: `r${i}`, ...types[(t + i) % types.length](i, time) }))])),
       { sources: (time) => [{ name: 'build', last_seen: at(time, 0), ended: false }] }) });
       await until('all cells', () => page.evaluate(`document.querySelectorAll('.cell').length === ${tabs * registers}`), 30_000);
-      const [first, still, change, second] = await page.evaluate(`(async () => {
+      const [first, still, change, second, some] = await page.evaluate(`(async () => {
         const { createGroup } = await import('./group.js');
         const { EMPTY } = await import('./store.js');
         const state = await (await fetch('api/state')).json();
@@ -490,7 +525,7 @@ const tests = {
         const middle = (times) => times.sort((a, b) => a - b)[times.length >> 1];
         const wait = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
         const first = draw(list);
-        const still = [], change = [], second = [];
+        const still = [], change = [], second = [], some = [];
         for (let i = 0; i < 15; i++) {
           await wait();
           now += 1; // Nothing changed.
@@ -507,12 +542,20 @@ const tests = {
           now += 1000; // Each pane has a clock.
           second.push(draw([...list]));
         }
-        return [first, middle(still), middle(change), middle(second)];
+        draw(list);
+        for (let i = 0; i < 9; i++) {
+          await wait();
+          now += 100; // Some clocks have a new second, in most panes.
+          some.push(draw(list));
+        }
+        return [first, middle(still), middle(change), middle(second), middle(some)];
       })()`);
       console.log(`    ${tabs} tabs of ${registers} registers: the first ${first.toFixed(0)} ms, nothing changed ${still.toFixed(1)} ms, `
-        + `one tab changed ${change.toFixed(1)} ms, a second of all clocks ${second.toFixed(1)} ms`);
+        + `one tab changed ${change.toFixed(1)} ms, a second of all clocks ${second.toFixed(1)} ms, `
+        + `some clocks ${some.toFixed(1)} ms`);
       if (tabs === 30) assert.ok(change < limit / 2 && second < limit, 'a drawing uses less than half of the 100 ms that it has');
       else assert.ok(change < limit, 'also at the limits, a change is drawn in time');
+      assert.ok(some < 50, 'clocks with different seconds use less than half of the time');
       assert.ok(still < second / 5, 'a drawing without a change costs little');
       clean(page);
       await browser.closePages();

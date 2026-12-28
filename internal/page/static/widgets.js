@@ -46,9 +46,9 @@ export function createWidgets(pane, remove, redraw) {
 
   let view;
   let stale; // The sources with stale registers.
-  let next; // When a cell changes without an event.
+  let next; // When the first cell changes without an event.
   let drawn = null; // What the cells show, or null after a fault.
-  let measured = false;
+  const unmeasured = new Set(); // The cells with a new text or a new area.
   let previous = null;
   let positions = [];
 
@@ -86,21 +86,31 @@ export function createWidgets(pane, remove, redraw) {
         cell.style.gridRow = `${position.row} / span ${position.height}`;
         parts.position = position;
       }
-      const { head, name, source, age, draw } = parts;
-      setText(name, register.name);
-      setText(source, register.source);
-      const staleAt = stale.get(register.source);
-      cell.classList.toggle('stale', staleAt !== undefined);
-      if (staleAt !== undefined) {
-        setText(age, `${durationText((knownUntil(view) - Date.parse(register.updated)) / 1000)} ago`);
-        if (view.since === null) next = Math.min(next, view.now + 1000);
-        if (!age.parentNode) head.append(age);
-      } else {
-        age.remove();
-      }
-      next = Math.min(next, draw(register, view, staleAt) ?? Infinity);
+      parts.register = register;
+      drawCell(cell);
     },
   });
+
+  // drawCell shows a register. parts.next is when that changes without an event.
+  function drawCell(cell) {
+    const parts = made.get(cell);
+    const { register, head, name, source, age, draw } = parts;
+    parts.next = Infinity;
+    setText(name, register.name);
+    setText(source, register.source);
+    const staleAt = stale.get(register.source);
+    cell.classList.toggle('stale', staleAt !== undefined);
+    if (staleAt !== undefined) {
+      setText(age, `${durationText((knownUntil(view) - Date.parse(register.updated)) / 1000)} ago`);
+      if (view.since === null) parts.next = view.now + 1000;
+      if (!age.parentNode) head.append(age);
+    } else {
+      age.remove();
+    }
+    parts.next = Math.min(parts.next, draw(register, view, staleAt) ?? Infinity);
+    next = Math.min(next, parts.next);
+    unmeasured.add(cell);
+  }
 
   pane.addEventListener('focusin', ({ target }) => {
     target.closest('.cell')?.firstChild.scrollIntoView({ block: 'nearest' });
@@ -109,7 +119,7 @@ export function createWidgets(pane, remove, redraw) {
     if (key === 'Escape' && grid.contains(document.activeElement)) document.activeElement.blur();
   });
   const measureAgain = () => {
-    measured = false;
+    for (const cell of grid.children) unmeasured.add(cell);
     redraw();
   };
   pane.addEventListener('focusout', measureAgain); // The open cell was not measured.
@@ -120,12 +130,23 @@ export function createWidgets(pane, remove, redraw) {
       const silent = newest.tab ? staleSources(newest, newest.tab) : NONE;
       // Without an event, only the time can change a cell.
       const shows = [newest.tab, newest.live, newest.since, newest.state.stale_seconds, silent.size];
-      if (drawn?.every((part, i) => part === shows[i]) && newest.now >= view.now && newest.now < next) return next;
+      const same = drawn?.every((part, i) => part === shows[i]) && newest.now >= view.now;
+      if (same && newest.now < next) return next;
       drawn = null;
-      measured = false;
       view = newest;
       stale = silent;
       next = Infinity;
+      if (same) {
+        // Only the clocks, the rates and the ages that are due. With many clocks,
+        // something is due in each drawing.
+        for (const cell of grid.children) {
+          const due = made.get(cell).next;
+          if (due <= view.now) drawCell(cell);
+          else next = Math.min(next, due);
+        }
+        drawn = shows;
+        return next;
+      }
       const registers = view.tab?.registers ?? [];
       if (registers !== previous && !sameLayout(registers, previous)) {
         const panes = layout(registers);
@@ -149,14 +170,15 @@ export function createWidgets(pane, remove, redraw) {
     // measure finds the cells with text that is cut. The open cell shows all of
     // its text, so it stays as it is.
     measure() {
-      if (measured) return;
-      const changed = [...grid.children].filter((cell) => cell !== document.activeElement &&
-        made.get(cell).texts.some(isCut) !== cell.hasAttribute('tabindex'));
+      if (unmeasured.size === 0) return;
+      // The parts can all fit in their own areas, and be too high together.
+      const changed = [...unmeasured].filter((cell) => cell.isConnected && cell !== document.activeElement &&
+        [cell.firstChild, ...made.get(cell).texts].some(isCut) !== cell.hasAttribute('tabindex'));
       for (const cell of changed) {
         if (cell.hasAttribute('tabindex')) cell.removeAttribute('tabindex');
         else cell.setAttribute('tabindex', '0');
       }
-      measured = true;
+      unmeasured.clear();
     },
   };
 }
@@ -280,8 +302,8 @@ function trendLine() {
   let drawn; // The page draws each second. The same register has the same line.
   const draw = (register) => {
     if (register === drawn) return;
-    drawn = register;
     line.setAttribute('points', trendPoints(register.samples, 100, 20).join(' '));
+    drawn = register; // After a fault, the next drawing tries again.
   };
   return { svg, draw };
 }
