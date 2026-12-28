@@ -135,6 +135,8 @@ Countdown rules:
 9. A timer of a stale register does not continue to count on the page.
 10. An end message from a source that is not in the tab changes nothing. The server puts a warning in the reply.
 11. The server rejects an end message in which the source is present but is not text. It must not end the work of a different writer.
+12. A source is silent from the end of the stale time. The page calculates this with the server clock. The server sends no event for it.
+13. While the page has no connection, no more registers become stale, because the page cannot know if their sources sent an update. A register that was stale stays stale, and its age does not increase.
 
 ## 7. Log
 
@@ -391,6 +393,7 @@ The clock display is one small custom element. The library does not have one.
 
 1. A rate shows only when there are sufficient updates to calculate it. An estimated time shows only with a rate, a total and a state that is not at its end.
 2. A text that is too long is cut in its cell. The full text shows when the cell has the focus.
+3. In a stale register, the text, the icon and the bar have one quiet colour. The age of the last update is beside the source, for example `12 min ago`. The mark of an error at the edge of the cell keeps its colour.
 
 ### 10.4 Register sizes (rung R6)
 
@@ -447,6 +450,7 @@ The colours come from the Trapped in Amber themes (`github.com/mattjoyce/trapped
 3. Each colour in the table has a contrast ratio of 4.5 or more against the background.
 4. The page sets the colours in one place, as CSS custom properties. The API does not contain colours.
 5. The light colour for `warn` is from the theme Crack of Dawn, because the yellow of Golden Hour does not obey rule 3.
+6. The colour of a stale register is a mixture of the text colour and the background. It also obeys rule 3.
 
 ## 11. Agent skill
 

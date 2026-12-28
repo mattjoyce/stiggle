@@ -20,6 +20,8 @@
 //   view.live   false if the state is old. The page already shows this.
 //   view.now    the time on the server clock, in ms. Use it for ages, not
 //               Date.now().
+//   view.since  the time when the connection was lost, on the same clock, or
+//               null. For stale.js, which decides what is stale.
 //
 // The state is read only. The same object always means the same contents, so a
 // part can compare with === to skip work, and keeps its elements.
@@ -74,7 +76,7 @@ function draw() {
   drawn = performance.now();
   const { tab, notice, stay } = pick(feed.state, location.hash, shown);
   shown = tab?.name ?? null;
-  const view = { state: feed.state, tab, notice, stay, live: feed.live, now: feed.now() };
+  const view = { state: feed.state, tab, notice, stay, live: feed.live, now: feed.now(), since: feed.since };
   let fault = false;
   for (const part of parts) {
     try {

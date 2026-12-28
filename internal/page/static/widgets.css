@@ -45,6 +45,9 @@
   .source {
     text-align: right;
   }
+  .age {
+    flex: none;
+  }
   .source, .foot, .note {
     color: var(--st-quiet);
   }
@@ -137,6 +140,26 @@
   }
   [data-state="blocked"] :is(.name, .source, .main, .note) {
     color: var(--st-background);
+  }
+
+  /* A stale register: all that is in its card has one quiet colour, and its age
+     tells why. The card itself does not change, so an error keeps its mark. */
+  .stale .card > * {
+    --st-accent: var(--st-dim);
+    --st-quiet: var(--st-dim);
+    --st-running: var(--st-dim);
+    --st-ok: var(--st-dim);
+    --st-warn: var(--st-dim);
+    --st-error: var(--st-dim);
+    --st-idle: var(--st-dim);
+    color: var(--st-dim);
+  }
+  /* The age needs room. The source gets only what the name and the age leave. */
+  .stale .name {
+    flex: initial;
+  }
+  .stale:not(:focus) .source {
+    flex: 1;
   }
 
   /* A cell with text that does not fit. With the focus it shows all. */

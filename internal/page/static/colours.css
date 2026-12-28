@@ -1,5 +1,8 @@
 /* The only place with colours (SPEC.md section 10.8). Other files use the
-   --st-* properties, never a colour or a --wa-color-* token. */
+   --st-* properties, never a colour or a --wa-color-* token.
+
+   --st-dim is the text of a stale register. It has its own part of the text
+   colour in each theme, because the contrast must stay above 4.5. */
 :root {
   color-scheme: light;
   --st-background: #f4e8c7;
@@ -11,6 +14,7 @@
   --st-error: #a5380f;
   --st-blocked: #8a3a52;
   --st-idle: #3d5f5e;
+  --st-dim: color-mix(in srgb, var(--st-text) 65%, var(--st-background));
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -24,6 +28,7 @@
     --st-error: #ff7832;
     --st-blocked: #ff7fa8;
     --st-idle: #7a9ea8;
+    --st-dim: color-mix(in srgb, var(--st-text) 56%, var(--st-background));
   }
 }
 

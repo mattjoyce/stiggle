@@ -2,7 +2,7 @@
 //
 // It owns all that is inside #Registers, and widgets.css. It shows the
 // registers of view.tab in their sequence. pace.js has the rule for the rate,
-// words.js the text of numbers.
+// words.js the text of numbers, stale.js the rule for stale registers.
 //
 // A cell shows a register on a fixed area. If something does not fit, the cell
 // can get the focus, with the mouse or the keyboard, and then shows all of it.
@@ -11,6 +11,7 @@
 // does not hear each update.
 import { element, keyed, setText } from './dom.js';
 import { pace, secondsLeft } from './pace.js';
+import { knownUntil, staleSources } from './stale.js';
 import { countText, durationText, numberText, percentText, rateText } from './words.js';
 
 // The states and their icons. A Map, because a state is text from outside.
@@ -33,6 +34,7 @@ export function createWidgets(pane, remove) {
   pane.append(grid);
 
   let view;
+  let stale; // The sources with stale registers.
   const made = new WeakMap(); // The parts of each cell.
   const cells = keyed(grid, {
     // The tab is in the key, so that no cell goes from one tab to the next. A
@@ -45,7 +47,8 @@ export function createWidgets(pane, remove) {
       const head = element('div', 'head');
       const name = element('span', 'name');
       const source = element('span', 'source');
-      head.append(name, source);
+      const age = element('span', 'age'); // Only a stale register has one.
+      head.append(name, source, age);
       card.append(head);
       const cross = element('button', 'remove');
       cross.type = 'button';
@@ -55,13 +58,17 @@ export function createWidgets(pane, remove) {
       const tab = view.tab.name;
       cross.addEventListener('click', () => remove(tab, register.name));
       const { texts, draw } = kinds[kind(register)](card, cell);
-      made.set(cell, { name, source, texts: [name, source, ...texts], draw });
+      made.set(cell, { name, source, age, texts: [name, source, ...texts], draw });
       return cell;
     },
     update: (cell, register) => {
-      const { name, source, draw } = made.get(cell);
+      const { name, source, age, draw } = made.get(cell);
       setText(name, register.name);
       setText(source, register.source);
+      const isStale = stale.has(register.source);
+      cell.classList.toggle('stale', isStale);
+      age.hidden = !isStale;
+      setText(age, isStale ? `${durationText((knownUntil(view) - Date.parse(register.updated)) / 1000)} ago` : '');
       draw(register, view);
     },
   });
@@ -76,6 +83,7 @@ export function createWidgets(pane, remove) {
   return {
     update(next) {
       view = next;
+      stale = view.tab && staleSources(view, view.tab);
       cells(view.tab?.registers ?? []);
       // Measure after all changes, so that the browser makes one layout. The
       // open cell shows all of its text, so it stays as it is.
