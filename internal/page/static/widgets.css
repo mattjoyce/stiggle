@@ -294,7 +294,7 @@
       --state-size: min(64px, 11cqw, 18cqh);
       --state-line: 1.2;
       --icon-size: min(56px, 10cqw, 16cqh);
-      --note-size: min(20px, 5cqw);
+      --note-size: clamp(12px, 5cqw, 20px);
       --note-line: 1.3;
       --trend-height: clamp(24px, 30cqh, 240px);
       --note-lines: 12;
