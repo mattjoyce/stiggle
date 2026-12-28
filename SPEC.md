@@ -346,12 +346,11 @@ stiggle end
 ### 10.1 Tab strip
 
 1. The top row shows the groups and the tabs that have no group.
-2. When the user selects a group, a second row shows the tabs of that group.
-3. The first item in the second row is `all`. It shows the group view.
+2. When the user selects a group, the page shows the group view, and a second row shows the tabs of that group.
+3. The first item in the second row is `all`. It shows the group view, and it is the current item while the group view is open.
 4. When the user selects a tab that has no group, the page does not show a second row.
-5. Before rung R6, there is no group view. The second row has no `all` item. When the user selects a group, the page shows the first tab of the group.
-6. The tabs are usual links. The browser can open them in a new window, and Back and Forward operate.
-7. The strip always has the height of two rows, so that the panes do not move.
+5. The tabs are usual links. The browser can open them in a new window, and Back and Forward operate.
+6. The strip always has the height of two rows, so that the panes do not move.
 
 ### 10.2 Tab view
 
@@ -419,12 +418,24 @@ This section is part of rung R6. Before that, the server stores the `size` field
 ### 10.5 Group view
 
 1. The group view shows the register pane of each tab in the group.
-2. The group view does not show logs.
+2. The group view does not show logs. It has no division and no tools for a log or for a full tab.
+3. Each pane has a heading with the name of its tab, as in the second row of the strip. The heading is a link to the tab. It stays in view while a part of its pane is in view.
+4. The panes are in the sequence of the tabs in the strip, from left to right and then from top to bottom. The keyboard and a screen reader use the same sequence.
+5. All panes have the same width. One, two or three tabs are in one row. More tabs are in two rows. If the window is too narrow for that, the page uses as many columns as the width permits and adds rows. A pane is not narrower than 368 pixels, thus a phone shows one column.
+6. The layout in a pane is the layout of section 10.4. The lowest cell of a pane has a height of 120 pixels or more. If there is more room, the panes use the full height of the window. If there is less room, all of the group scrolls as one. A pane has no scroll bar of its own.
+7. If the registers of a tab need more than one pane of section 10.4, the group view shows all of these panes below one heading. The other tabs continue beside them.
+8. A tab without registers shows its heading and the text `No registers`. The tab view shows the same text.
+9. When a tab comes or goes, only its pane comes or goes. The other panes stay in their sequence. They move only to make or fill the place, or when the number of columns changes. If this occurs above the part that the user looks at, that part stays at its position, if the browser can do this.
+10. When the last tab of the group is removed, the page shows the tab beside it (refer to section 10.7, rule 5). A tab with the name of the group is not a group when it is alone. The page then shows that tab.
+11. After a restart of the server, the page waits for the group as it waits for a tab (refer to section 10.7, rule 8). The first tab of the group that comes back opens the group view.
+12. The user can remove a register in the group view. The removal acts on the tab of its pane. To remove a log or a full tab, the user opens the tab first.
+13. The page draws only the panes in which something changed. If one pane has a fault, that pane shows a message and the other panes continue.
+14. When the user goes from the group view to a tab and back, the group view shows the same position again.
 
 ### 10.6 Badges
 
 1. Each tab shows three numbers with different colours: registers in state `blocked`, registers in state `error`, and stale registers.
-2. Each group shows the sums for its tabs.
+2. Each group shows the sums for its tabs. The item `all` shows no numbers, because the group above it has them.
 3. The page does not show a number that is zero.
 4. A stale register in state `error` counts in the two numbers. The error is still there, and its source is silent.
 5. The numbers are correct for all tabs, not only for the tab that is open. The number of stale registers changes without an event from the server. While the page has no connection, the numbers stay (refer to section 6, rule 13).
@@ -675,7 +686,7 @@ Contents: section 11.
 | 52 | How does a user read a text that is cut? | They select the cell with the mouse or the keyboard. Before rung R6, the cells stay equal. From rung R6, the positions of the other cells do not change. |
 | 53 | When does the page show an estimate? | Only when it can calculate one. A false estimate is worse than none. The estimate is too short while the total continues to increase. |
 | 54 | What does the page do when its tab is missing after a restart? | It keeps the address, says that the tab is not found and shows it when it comes back. Only an event that removes the tab moves the user to the tab beside it. |
-| 55 | Does a selection of the current group add an entry for Back? | Yes, one that shows no change. This is satisfactory until R6 gives the address of a group its own view. |
+| 55 | Does a selection of the current group add an entry for Back? | From a tab of the group: yes, and Back shows the tab again. While the group view is open: no, because the address is the same. Before rung R6 it added an entry that showed no change. That can occur only from `/#a` while there is no tab `a`, because the `all` item has the address `/#a/`. |
 | 56 | Why does `pipe` not discard input that it cannot keep while it starts? | That would lose counts. The wait is not longer than the limit of all other commands. |
 | 57 | Can the sum of a counter depend on the sequence of its `inc` commands? | Only with fractions, or if a value on the way is above 2^53. The difference is in the last digits. The server uses the same type of number, so the limit is not new. |
 
@@ -698,5 +709,8 @@ Contents: section 11.
 | 74 | Which scale does a trend line use? | From its lowest to its highest value. It shows the shape and not the size: a small change can fill the full height. The value is beside it as text. |
 | 75 | Why is the area for badges always there? | A strip that moves makes the user select an incorrect tab. The cost is that a tab with a short name is wider. |
 | 76 | What does the title of the page show? | The number of `blocked` registers in all tabs, because these wait for the user. Errors and stale registers do not show there. A number that the user cannot act on would hide the one that they can. |
+| 77 | How do the panes of a group share the window? | With equal widths, in one or two rows if there is room. A usual window has the height for only two rows of small cells. The size of a register, and not the page, says what is important. The page does not change the sequence to fill empty places, because the user finds a tab by its position. |
+| 78 | Why does the group view have only one scroll bar? | A pane that scrolls would hide a `blocked` register, and it would catch the finger or the wheel of a user who wants to see the next tab. The cost is that a tab with many registers is long. |
+| 79 | Why can the user not remove a full tab in the group view? | The removal also erases the log, which the group view does not show. The user must see what they remove. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28. Decisions 68 to 76 are from 2026-12-29.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28. Decisions 68 to 79 are from 2026-12-29.
