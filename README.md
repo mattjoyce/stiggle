@@ -4,7 +4,7 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status:** rungs R0 to R5 of the [ladder](#the-ladder) below are built. The latest release, v0.4.0, contains R0 to R4.
+> **Status:** rungs R0 to R6 of the [ladder](#the-ladder) below are built. The latest release, v0.4.0, contains R0 to R4.
 
 ## Install
 
