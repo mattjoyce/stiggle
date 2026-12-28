@@ -9,8 +9,8 @@
 }
 .register-grid {
   display: grid;
-  /* A quarter of 23rem is readable on a phone. A narrower division scrolls. */
-  min-inline-size: 23rem;
+  /* A quarter of 368px is readable on a phone. A narrower division scrolls. */
+  min-inline-size: 368px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   --least-row: calc(120px / var(--least-rows, 1));
   grid-template-rows: repeat(calc(4 * var(--register-sets, 1)), max(var(--least-row), 25cqh));
@@ -277,9 +277,23 @@
     }
   }
 
+  /* Not less than 1,234,567 on a phone. */
+  @container (width < 120px) {
+    .counter .value[data-size="large"] {
+      font-size: 16px;
+    }
+  }
+
+  @container (width < 190px) and (height >= 240px) {
+    .card {
+      --note-lines: 12;
+      --text-lines: 12;
+    }
+  }
+
   @container (width >= 190px) and (height >= 175px) {
     .card {
-      --value-size: min(40px, 15cqw);
+      --value-size: min(40px, 13cqw);
       --value-line: 1.2;
       --medium-value-size: min(28px, 10cqw);
       --medium-value-line: 1.25;
@@ -297,7 +311,7 @@
 
   @container (width >= 190px) and (height >= 240px) {
     .card {
-      --value-size: min(96px, 15cqw, 24cqh);
+      --value-size: min(96px, 13cqw, 24cqh);
       --medium-value-size: min(60px, 10cqw, 20cqh);
       --long-value-size: min(40px, 7cqw);
       --state-size: min(64px, 11cqw, 18cqh);

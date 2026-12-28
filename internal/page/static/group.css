@@ -15,7 +15,7 @@
 .group-panes {
   --line: 5px; /* As the division between the registers and the log. */
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(max(23rem, 100% / var(--columns, 1) - var(--line)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(max(368px, 100% / var(--columns, 1) - var(--line)), 1fr));
   column-gap: var(--line);
   min-height: 100%;
 }

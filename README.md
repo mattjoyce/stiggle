@@ -82,6 +82,8 @@ Give an important register more room with `--size`: `wide` is half of the pane, 
 stiggle progress files 40/200 --size wide
 ```
 
+When a tab without sizes gets its ninth register, all of its registers become smaller. Give them a size if they must stay as they are.
+
 Select a group in the tab strip to see the registers of all its tabs on one page.
 
 ### The data and the settings

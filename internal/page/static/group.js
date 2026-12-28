@@ -8,7 +8,7 @@
 //   how one tab draws   widgets.js. Each pane has its own instance.
 //
 // A pane that has a fault says so, and the other panes continue.
-import { element, keyed, setText } from './dom.js';
+import { element, keepScroll, keyed, setText } from './dom.js';
 import { address, labelOf } from './tabs.js';
 import { createWidgets } from './widgets.js';
 
@@ -27,9 +27,7 @@ export function createGroup(root, remove, redraw) {
 
   let view;
   let next;
-  let shown = null; // The name of the group.
-  let arrived = false; // true from the change of the group to the next measure
-  const tops = new Map(); // The scroll position of each group that the user left.
+  const scroll = keepScroll(root);
 
   const widgets = new WeakMap(); // By pane.
   const panes = keyed(box, {
@@ -69,12 +67,7 @@ export function createGroup(root, remove, redraw) {
     update(newest) {
       view = newest;
       next = Infinity;
-      const name = view.group?.name ?? null;
-      if (name !== shown) {
-        if (shown !== null) tops.set(shown, root.scrollTop);
-        arrived = name !== null;
-        shown = name;
-      }
+      scroll.show(view.group?.name ?? null);
       const tabs = view.group?.tabs ?? [];
       box.style.setProperty('--columns', columns(tabs.length));
       panes(tabs);
@@ -82,8 +75,7 @@ export function createGroup(root, remove, redraw) {
     },
     measure() {
       for (const pane of box.children) if (!attempt(pane, (one) => one.measure())) pane.classList.add('has-fault');
-      if (arrived) root.scrollTop = tops.get(shown) ?? 0;
-      arrived = false;
+      scroll.restore();
     },
   };
 }

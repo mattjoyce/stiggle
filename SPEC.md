@@ -413,7 +413,7 @@ This section is part of rung R6. Before that, the server stores the `size` field
 4. The page uses `small` for registers with no size or an unknown size. It uses `medium` for these registers if the full layout fits in one pane with this change. The page uses the given size for all other registers.
 5. The page puts the registers in cells in the order of their sequence numbers. It checks the panes from first to last. Each register gets the first free cell of its size in the order of division. The reading order stays in the order of the sequence numbers.
 6. If there is no free cell of the necessary size, the page adds a pane below the other panes. The user can scroll to see the other panes.
-7. The layout does not depend on the dimensions of the window. A pane fills the available area. The lowest cell has a height of 120 pixels or more, and a pane has a width of 368 pixels or more. If the area is too small, the user can scroll to see all of the pane.
+7. The layout does not depend on the dimensions of the window. A pane fills the available area. The lowest cell has a height of 120 pixels or more, and a pane has a width of 368 pixels or more. If the area is too small, the user can scroll to see all of the pane. Each tab keeps its own scroll position.
 
 ### 10.5 Group view
 

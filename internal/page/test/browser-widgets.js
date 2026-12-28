@@ -196,6 +196,7 @@ const tests = {
     }
     const cut = await page.evaluate(`[...document.querySelectorAll('.cell[tabindex]')].map((cell) => cell.querySelector('.name').textContent)`);
     assert.equal(cut.filter((name) => name === name64).length, 2);
+    for (const name of ['sum', 'after']) assert.ok(!cut.includes(name), `${name} is not cut`);
     for (const name of ['long-text', 'one-word', 'text', 'word']) assert.ok(cut.includes(name), name);
     await page.evaluate(`document.querySelector('.cell[tabindex]').focus()`);
     // The remove buttons are between the cells.

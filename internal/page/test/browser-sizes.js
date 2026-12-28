@@ -56,6 +56,11 @@ async function seed() {
       await send(`auto-${count}/reg/${name}-${i + 1}`, body);
     }
   }
+  for (const [i, size] of ['small', 'medium', 'large', 'wide'].entries()) {
+    await send(`numbers/reg/n${i}`, { type: 'counter', set: i < 2 ? 1234567 : 123456789, size });
+  }
+  await send('numbers/reg/words', { ...widgets[5][1], size: 'wide' });
+  for (let i = 0; i < 15; i++) await send(`numbers/reg/z${i}`, { type: 'counter', set: 999999, size: 'small' });
   // T28 also goes through the command that the writer uses.
   execFileSync(program, ['counter', 'one', 'set', '42', '--tab', 'half', '--size', 'wide'], {
     cwd: work, env: { ...env, STIGGLE_URL: base }, stdio: 'inherit',
@@ -195,6 +200,36 @@ const tests = {
     const short = await measure(page, 2);
     assert.ok(short.height >= 960 && short.scrollHeight >= short.height, 'both panes keep their minimum row height');
     await page.evaluate("localStorage.removeItem('stiggle.split')");
+    assert.deepEqual(page.problems, []);
+  },
+
+  async 'each tab keeps its own scroll position'() {
+    const page = await show('auto-40', 40);
+    await resize(page, 1000, 700);
+    const go = async (tab, count) => {
+      await page.evaluate(`location.hash = '#${tab}'; 0`);
+      await until(tab, () => page.evaluate(`document.querySelectorAll('#Registers .cell').length === ${count}`));
+      await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => 0)');
+      return page.evaluate(`document.getElementById('Registers').scrollTop`);
+    };
+    await page.evaluate(`document.getElementById('Registers').scrollTop = 500; 0`);
+    assert.equal(await go('numbers', 20), 0, 'a tab that opens shows its first registers');
+    await page.evaluate(`document.getElementById('Registers').scrollTop = 100; 0`);
+    assert.equal(await go('auto-40', 40), 500);
+    assert.equal(await go('numbers', 20), 100);
+    assert.deepEqual(page.problems, []);
+  },
+
+  async 'usual numbers and a wide text fit on a phone, also with a large default font'() {
+    const page = await show('numbers', 20);
+    for (const width of [375, 390]) {
+      await resize(page, width, 790);
+      const cut = await page.evaluate(`[...document.querySelectorAll('.counter .value')].filter((part) => part.scrollWidth > part.clientWidth).map((part) => part.textContent)`);
+      assert.deepEqual(cut, [], `${width} pixels`);
+      assert.ok(await page.evaluate(`document.querySelector('.text .value').clientHeight`) >= 9 * 16, `a wide text at ${width} pixels uses its cell`);
+    }
+    await page.evaluate(`document.documentElement.style.fontSize = '20px'; 0`);
+    assert.equal(await page.evaluate(`(() => { const part = document.getElementById('Registers'); return part.scrollWidth - part.clientWidth; })()`), 0);
     assert.deepEqual(page.problems, []);
   },
 

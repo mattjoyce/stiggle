@@ -33,7 +33,7 @@
 // part can compare with === to skip work, and keeps its elements.
 import './library.js';
 import { countBlocked } from './badges.js';
-import { clockTime, setText } from './dom.js';
+import { clockTime, keepScroll, setText } from './dom.js';
 import { createGroup } from './group.js';
 import { follow } from './live.js';
 import { createLog } from './log.js';
@@ -49,8 +49,10 @@ const byId = (id) => document.getElementById(id);
 const connection = byId('Connection');
 createSplit(byId('Split'), byId('Tools'));
 const removal = createRemoval(byId('Tools'));
+const place = keepScroll(byId('Registers'));
 const parts = [
   createTabs(byId('Strip')),
+  { update: ({ tab }) => place.show(tab?.name ?? null), measure: place.restore },
   createWidgets(byId('Registers'), removal.register, schedule),
   createLog(byId('Log')),
   createGroup(byId('Group'), removal.register, schedule),
