@@ -53,8 +53,8 @@ Send updates from the directory of your project:
 stiggle use pipeline.ingest                      # choose a tab for this directory
 stiggle progress files 40/200                    # a progress bar
 stiggle status state blocked "Need a decision"   # a coloured flag
-stiggle timer build start                       # start counting elapsed time
-stiggle countdown review 5m                     # set a deadline five minutes from server receipt
+stiggle timer build start                        # start counting elapsed time
+stiggle countdown review 5m                      # set a deadline five minutes from server receipt
 stiggle log "Parsed batch 4"                     # a line in the tab's log
 stiggle end                                      # this writer is finished; its timers stop
 ```
@@ -75,6 +75,14 @@ On another computer, set `STIGGLE_URL`, for example to `http://server-name:8470`
 - **The log** holds events for a tab.
 
 Use `stiggle timer build stop` to hold the elapsed time, `start` to continue, or `reset` to set it to zero and stop. A countdown accepts a positive duration such as `1h30m`, an RFC 3339 deadline, or the next local clock time on the client such as `14:30`.
+
+Give an important register more room with `--size`: `wide` is half of the pane, `large` a quarter, `medium` an eighth and `small` a sixteenth. Send the size with each update, or the register goes back to the default:
+
+```bash
+stiggle progress files 40/200 --size wide
+```
+
+Select a group in the tab strip to see the registers of all its tabs on one page.
 
 ### The data and the settings
 
