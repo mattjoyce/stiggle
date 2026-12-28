@@ -426,6 +426,11 @@ This section is part of rung R6. Before that, the server stores the `size` field
 1. Each tab shows three numbers with different colours: registers in state `blocked`, registers in state `error`, and stale registers.
 2. Each group shows the sums for its tabs.
 3. The page does not show a number that is zero.
+4. A stale register in state `error` counts in the two numbers. The error is still there, and its source is silent.
+5. The numbers are correct for all tabs, not only for the tab that is open. The number of stale registers changes without an event from the server. While the page has no connection, the numbers stay (refer to section 6, rule 13).
+6. Each number has its own icon: a hand for `blocked`, a cross in a circle for `error`, and a clock for stale. The accessible name of the link contains the numbers as words, for example `ingest, 2 blocked, 1 error, 3 stale`. The page does not send a message to a screen reader for each change.
+7. The numbers are below the name. The area for them is always there, thus a tab does not move or change its width when a number appears or changes. Only a group with a number of more than 3 digits becomes wider.
+8. The title of the document starts with the number of `blocked` registers in all tabs, for example `(2) Stiggle`. It has no number when the sum is zero or when the values are old. The title also changes while the user looks at a different page of the browser.
 
 ### 10.7 Links and removal
 
@@ -460,6 +465,7 @@ The colours come from the Trapped in Amber themes (`github.com/mattjoyce/trapped
 4. The page sets the colours in one place, as CSS custom properties. The API does not contain colours.
 5. The light colour for `warn` is from the theme Crack of Dawn, because the yellow of Golden Hour does not obey rule 3.
 6. The colour of a stale register is a mixture of the text colour and the background. It also obeys rule 3.
+7. The badge for stale registers has the colour of the state `idle`. The badges obey rule 3 also on the area of a tab that is selected or under the pointer.
 
 ## 11. Agent skill
 
