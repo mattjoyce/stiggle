@@ -106,6 +106,7 @@ const tests = {
     await count('lost', 'after', 'busy');
     const page = await show('lost');
     const beat = setInterval(() => count('lost', 'after', 'busy').catch(() => {}), 300);
+    beat.unref(); // If this test fails, the program must still end.
     await page.become({ lost: 'blocked 1, stale 1' }, STALE + LATE);
     clearInterval(beat);
     await count('lost', 'after', 'busy');
