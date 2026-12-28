@@ -256,7 +256,7 @@ Tabs and sources are in the sequence of their names. Registers are in the sequen
 3. A `register` event contains the full register object. A `log` event contains the full log line. Each event contains the tab name.
 4. If the page finds a missing sequence number, or connects again, it gets the full state again.
 5. The server sends a maximum of 5 events each second for one register, and for one source in one tab. It sends only the newest value. The newest value always arrives.
-6. The page uses `server_time` to correct for a difference between its clock and the server clock. If the clock of its computer changes by more than 1 second, the page connects again to get the correct difference.
+6. The page uses `server_time` to correct for a difference between its clock and the server clock. It measures the time after that with the clock of the page, which a person cannot change. If the clock of its computer moves apart from that by more than 1 second, for example after a sleep, the page connects again.
 7. A `source` event contains the full source object. The server sends it when the time of the last update or the end condition changes.
 8. The state contains all changes up to its `seq`. It can also contain a newer value of a register or a source. The event for that value arrives later and gives the same result.
 9. If a page reads too slowly, the server closes its stream. The page connects again. A slow page does not delay a writer.
@@ -292,7 +292,7 @@ An option can be at any position before `--`. The client reads all that comes af
 3. In a line of `pipe`, a quote at the start of a word or of an option value keeps words together, until the same quote. All other quotes and backslashes are text, as in `can't` and `C:\new`. After `--`, the rest of the line is sent exactly as it is written. The client does not expand variables.
 4. `-h` directly after the command shows the help.
 5. A countdown duration is a positive value such as `90s`, `5m` or `1h30m`. The client sends it as `seconds`. The client sends an RFC 3339 time as `deadline`.
-6. A clock time such as `14:30` gives the next time with that hour and minute in the local time of the client. The client sends that time as `deadline`. If a clock change removes that time today, the client uses the next day that has it. If a clock change gives that time two times, the client uses the first one that is not past.
+6. A clock time such as `14:30` gives the next time with that hour and minute in the local time of the client. The client sends that time as `deadline`. If a clock change removes that time today, the client uses the next day that has it. If a clock change gives that time two times, the client uses the first one that is after the present time.
 
 Examples:
 
@@ -693,7 +693,7 @@ Contents: section 11.
 | 69 | What does `countdown 14:30` mean? | The next 14:30 in the local time of the client, also when a change of the clock gives that hour two times. A deadline in the past is permitted and shows as overdue. If an update has a deadline and seconds, the deadline is used. |
 | 70 | Why is the database format version 3? | A program of version 2, such as `v0.4.0`, does not know timers and countdowns. It refuses the file and does not change it. A file of version 1 or 2 becomes version 3 when a server opens it. |
 | 71 | What does an end message do to a timer? | It stops each running timer for which the source sent the last update. A writer that forgot `timer stop` would else show a timer that counts without end, and it could not become stale. A countdown continues, because its deadline does not depend on the writer. A subsequent `start` continues the count. |
-| 72 | What can the page say about time without a connection? | Nothing new. Ages, clocks and stale marks stay as they were at the loss, because the page does not know what the writers did. After the computer sleeps, registers can show as stale until the page has a new connection. That takes a maximum of approximately 40 seconds. |
+| 72 | What can the page say about time without a connection? | Nothing new. Ages, clocks and stale marks stay as they were at the loss, because the page does not know what the writers did. After the computer sleeps, the page makes a new connection. Its ages and clocks can be incorrect until that connection gives a state. |
 | 73 | Does a stale register lose all its colours? | All but the mark of an error at its edge. The error is still there, and it can be the reason for the silence. Thus it also counts in the two badges. A stale register shows no rate and no time left, because the work has perhaps stopped. |
 | 74 | Which scale does a trend line use? | From its lowest to its highest value. It shows the shape and not the size: a small change can fill the full height. The value is beside it as text. |
 | 75 | Why is the area for badges always there? | A strip that moves makes the user select an incorrect tab. The cost is that a tab with a short name is wider. |

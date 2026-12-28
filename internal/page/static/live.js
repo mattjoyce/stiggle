@@ -31,26 +31,28 @@ const defaults = {
 export function follow(changed, options = {}) {
   const settings = { ...defaults, ...options };
   const closed = new AbortController();
-  let offset = 0; // Server clock minus our clock.
+  // Server clock minus the clock of the page. A person cannot change the clock of
+  // the page, but it can stop while the computer sleeps.
+  let offset = Date.now() - performance.now();
   const feed = {
     state: EMPTY,
     live: false,
     since: null,
-    now: () => Date.now() + offset,
+    now: () => performance.now() + offset,
     close: () => closed.abort(),
   };
 
   async function run() {
     let wait = 0;
     while (!closed.signal.aborted) {
-      const began = Date.now();
+      const began = performance.now();
       const reason = await connect();
       if (closed.signal.aborted) return;
       if (feed.live) console.info(`stiggle: connecting again: ${reason.message}`);
       feed.live = false;
       feed.since ??= feed.now();
       changed();
-      const steady = Date.now() - began > settings.steady;
+      const steady = performance.now() - began > settings.steady;
       wait = steady ? 0 : Math.min(wait * 2 || settings.retry, settings.retryMost);
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
@@ -69,13 +71,14 @@ export function follow(changed, options = {}) {
       silent = limit(settings.silent, 'the server is silent');
     };
 
-    // feed.now() depends on the clock of this computer. If a person changes that
-    // clock, it moves apart from the clock of the page. That can also occur when
-    // the computer sleeps. A new connection measures the difference again.
+    // After a sleep, feed.now() can be too early and the connection can be dead.
+    // The clock of the computer then moves apart from the clock of the page. We
+    // cannot tell that from a person who changes the clock, and a new connection
+    // does no harm then.
     const apart = () => Date.now() - performance.now();
     const first = apart();
     const compare = setInterval(() => {
-      if (Math.abs(apart() - first) > 1000) stop.abort(new Error('the clock of this computer was changed'));
+      if (Math.abs(apart() - first) > 1000) stop.abort(new Error('the computer slept, or its clock was changed'));
     }, settings.clock);
 
     let state = null;
@@ -91,7 +94,7 @@ export function follow(changed, options = {}) {
       changed();
     };
     const begin = async (run) => {
-      const asked = Date.now();
+      const asked = performance.now();
       const reply = await (await get('api/state', stop.signal)).json();
       stop.signal.throwIfAborted();
       // The server started again between the two requests. The numbers of the
@@ -99,7 +102,7 @@ export function follow(changed, options = {}) {
       // An older server gives neither.
       if ((reply.run ?? null) !== run) throw new Error('the server started again');
       // The server read its clock between the request and the reply.
-      offset = Date.parse(reply.server_time) - (asked + Date.now()) / 2;
+      offset = Date.parse(reply.server_time) - (asked + performance.now()) / 2;
       state = load(feed.state, reply);
       early.forEach(take);
       clearTimeout(start);

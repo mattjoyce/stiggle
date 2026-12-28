@@ -60,12 +60,19 @@ test('events that arrive before the state are not lost and not doubled', async (
 test('a change of the clock of this computer gives a new connection', async (t) => {
   const real = Date.now;
   t.after(() => { Date.now = real; });
-  const { feed, count } = await start(t, (stream, state) => state(reply(0, [], real())), { clock: 10 });
+  let answer;
+  const { feed, count } = await start(t, (stream, state, number) => {
+    answer = () => state(reply(0, [], real()));
+    if (number === 1) answer();
+  }, { clock: 10 });
   await until(() => feed.live);
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.equal(count(), 1, 'a correct clock keeps the connection');
   Date.now = () => real() + 3600_000;
-  await until(() => count() === 2 && feed.live);
+  await until(() => count() === 2);
+  assert.ok(Math.abs(feed.since - real()) < 1000, 'the time of the loss does not use the incorrect clock');
+  answer();
+  await until(() => feed.live);
   assert.ok(Math.abs(feed.now() - real()) < 1000);
 });
 

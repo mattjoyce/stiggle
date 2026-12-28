@@ -81,6 +81,8 @@ func TestCountdownLocalTime(t *testing.T) {
 		{"Australia/Sydney", "2026-04-05T02:30:00+10:00", "02:00", "2026-04-05T16:00:00Z"},
 		// The clock goes back at the end of the day, into the same day.
 		{"Asia/Beirut", "2026-10-24T23:45:00+03:00", "23:30", "2026-10-24T21:30:00Z"},
+		// The clock goes back after midnight, into the day before.
+		{"America/Goose_Bay", "2010-11-07T00:00:30-03:00", "23:30", "2010-11-07T03:30:00Z"},
 	} {
 		local, err := time.LoadLocation(tc.zone)
 		if err != nil {
