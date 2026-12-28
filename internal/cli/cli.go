@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -30,6 +31,7 @@ const usage = `Usage:
   stiggle tabs
   stiggle pipe
   stiggle serve
+  stiggle version
 
 States: idle, running, ok, warn, error, blocked.
 
@@ -50,6 +52,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	at := commandIndex(args)
 	if at >= 0 && args[at] == "serve" && !fromWriter(args[:at]) {
 		return runServe(slices.Concat(args[:at], args[at+1:]), stdout, stderr)
+	}
+	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
+		_, _ = fmt.Fprintln(stdout, version())
+		return 0
 	}
 	// A supervisor must not read a mistake in an option before serve as success.
 	// With a different first word, this can be the script of a writer.
@@ -72,6 +78,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		lookupEnv: os.LookupEnv, workDir: workDir, hostname: os.Hostname,
 		every: every.Dir(), now: time.Now,
 	})
+}
+
+// version is what Go recorded when it built the program: the release, or the
+// commit for a program that is not from a release.
+func version() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok || info.Main.Version == "" {
+		return "unknown"
+	}
+	return info.Main.Version
 }
 
 // wantsHelp finds -h as the first word or directly after the command. In all

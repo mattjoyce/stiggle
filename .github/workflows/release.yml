@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  # Only this job can write. It runs on its own machine and uses only fixed
+  # versions: two actions by commit, Go from go.mod, and modules from go.sum.
+  # Some tools of the checks are not fixed, so they must not run here.
+  publish:
+    needs: checks
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-tags: true
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: release/build.sh dist
+      - name: Check that the program knows its version
+        run: test "$(dist/stiggle-linux-amd64/stiggle version)" = "$GITHUB_REF_NAME"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A tag with a hyphen, such as v0.4.0-rc.1, is a test of the release.
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag "$kind" --generate-notes \
+            dist/*.tar.gz dist/*.zip dist/checksums.txt
+
+  # The steps of README.md, on machines that never had Stiggle.
+  try-linux:
+    needs: publish
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    env:
+      RELEASE: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}
+    steps:
+      - name: Install
+        run: |
+          case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
+          curl -fsSLO "$RELEASE/stiggle-linux-$arch.tar.gz"
+          curl -fsSL "$RELEASE/checksums.txt" | sha256sum --check --ignore-missing
+          mkdir -p ~/.local/bin
+          tar -xzf "stiggle-linux-$arch.tar.gz" -C ~/.local/bin ./stiggle
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Send, restart and read
+        run: |
+          stiggle version
+          start() { stiggle serve & server=$!; curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8470/api/tabs; }
+          start
+          stiggle progress files 40/200 --strict
+          kill $server; wait $server
+          start
+          curl -fsS http://localhost:8470/ | grep -q '<title>'
+          curl -fsS http://localhost:8470/api/state | grep '"value":40,"total":200'
+          kill $server; wait $server
+
+  try-windows:
+    needs: publish
+    runs-on: windows-2025
+    env:
+      RELEASE: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Install
+        run: |
+          Invoke-WebRequest "$env:RELEASE/stiggle-windows-amd64.zip" -OutFile stiggle.zip -UseBasicParsing
+          Expand-Archive stiggle.zip stiggle
+          "$PWD\stiggle" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Send, kill, start and read
+        run: |
+          $ErrorActionPreference = 'Stop'
+          stiggle version
+          function Start-Stiggle {
+            $server = Start-Process stiggle serve -PassThru -NoNewWindow
+            foreach ($i in 1..20) {
+              try { Invoke-RestMethod http://localhost:8470/api/tabs | Out-Null; return $server } catch { Start-Sleep 1 }
+            }
+            throw 'the server does not answer'
+          }
+          $server = Start-Stiggle
+          stiggle progress files 40/200 --strict
+          if ($LASTEXITCODE -ne 0) { throw 'the update failed' }
+          Start-Sleep 4
+          Stop-Process $server -Force
+          $server.WaitForExit()
+          $server = Start-Stiggle
+          $state = Invoke-RestMethod http://localhost:8470/api/state
+          if ($state.tabs[0].registers[0].value.value -ne 40) { throw 'the data is lost' }
+          Stop-Process $server -Force

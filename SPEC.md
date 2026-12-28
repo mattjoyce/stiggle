@@ -257,6 +257,7 @@ stiggle use       <tab>
 stiggle tabs
 stiggle pipe
 stiggle serve
+stiggle version
 ```
 
 Options for all update commands: `--tab <tab>`, `--source <name>`, `--size <size>`, `--level <level>` (for `log`), `--every <duration>`, `--strict`.
@@ -445,7 +446,7 @@ Hooks and scripts:
 
 1. Stiggle is one Go program. The command `stiggle serve` starts the server. The other commands are the client.
 2. The page and the widget library are static files that are contained in the program.
-3. The program is built for Windows and for Linux.
+3. The program is built for Windows and for Linux. A release contains the programs and the licences of all that is in them.
 4. The server operates on the home network only. It has no authentication.
 5. The server rejects a change that a web page of a different site sends through the browser of the user. The code is 403. Programs are not affected.
 
@@ -598,7 +599,7 @@ Contents: section 11.
 | 21 | Which parts of Web Awesome does the page use? | Version 3.16.0: split panel, progress bar, icon, button and dialog. Plain HTML for cells, badges and, since R3, tabs (decision 47). A test in a browser with no internet connection was satisfactory. |
 | 22 | How does the page stay independent of the internet? | The icons are local files, and a content security policy blocks all other servers. |
 | 23 | Where can options be in a command? | At any position before `--`. All that comes after `--` is text. |
-| 24 | Are all parts of the automatic checks fixed to one version? | No. The actions and the go-quality workflow are fixed by commit. The rules of go-quality, its installer and the runner image can change. This is satisfactory while the checks do not publish a program. Examine it again at R4.2. |
+| 24 | Are all parts of the automatic checks fixed to one version? | No. The actions and the go-quality workflow are fixed by commit. The rules of go-quality, its installer and the runner image can change. This is satisfactory, because the checks cannot write and cannot publish a program (decision 63). |
 | 25 | What occurs with an unknown `state`? | The update is rejected and the error gives the permitted states. The server cannot select a correct state for the writer, and an incorrect state misleads the user. |
 | 26 | What occurs with an unknown `size` or `level`? | `ERROR` is `error`: capital letters are corrected. If it is still not known, the size is ignored and the level becomes `info`. The reply contains a warning. |
 | 27 | What does a `total` of 0 mean? | There is nothing to do. It is permitted, with no percentage. |
@@ -638,5 +639,8 @@ Contents: section 11.
 | 60 | Can two servers use one database? | No. Each one would remove the data of the other. The file is locked until the server stops, also when a server is killed. |
 | 61 | Which SQLite driver? | `modernc.org/sqlite`, first v1.64.0. The standard library has no database. It adds approximately 4.1 MB to a program of 9 MB, and 9 indirect modules. Matt agreed on 2026-12-28. |
 | 62 | What does a stop lose? | Only the samples, and the line with the number of discarded log lines if that second has not ended. |
+| 63 | How is a release made? | A tag such as `v0.4.0` starts it. First the usual checks run. Then a separate machine builds the programs and publishes them. It uses only fixed versions: actions by commit, Go from `go.mod`, modules from `go.sum`. Then clean Linux and Windows machines do the steps of the README with the published files. A tag with a hyphen makes a test release. |
+| 64 | How can a user trust a program from a release? | `release/build.sh` makes the same programs from the same tag, so anybody can compare them. The programs are not signed. |
+| 65 | Which version does a program show? | `stiggle version` shows what Go recorded at the build: the tag, or the commit for a program between releases. No file contains a version number that a person must change. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 62 are from 2026-12-28.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 65 are from 2026-12-28.

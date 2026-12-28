@@ -27,6 +27,16 @@ func TestHelp(t *testing.T) {
 	checkRun(t, nil, 0, "", usage)
 }
 
+func TestVersion(t *testing.T) {
+	t.Parallel()
+	for _, word := range []string{"version", "--version"} {
+		var stdout, stderr bytes.Buffer
+		if code := Run([]string{word}, nil, &stdout, &stderr); code != 0 || strings.TrimSpace(stdout.String()) == "" || stderr.Len() != 0 {
+			t.Errorf("%s: %d, stdout %q, stderr %q", word, code, stdout.String(), stderr.String())
+		}
+	}
+}
+
 // These must end with 1: a supervisor reads 0 as a correct stop.
 func TestServeMistakes(t *testing.T) {
 	t.Parallel()

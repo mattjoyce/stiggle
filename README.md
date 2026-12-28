@@ -4,13 +4,52 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status: being built.** There is no release yet. [SPEC.md](SPEC.md) is the specification. Rungs R1, R2 and R3 of the ladder below are built, and R4 is in progress: `stiggle serve` operates, scripts can report with the commands below, and the page at `http://localhost:8470/` shows the work live. The data stays after a restart. It is in one file, `stiggle.db` in the directory where you start the server.
+> **Status:** rungs R0 to R4 of the [ladder](#the-ladder) below are built. You can install Stiggle, send updates from scripts and see them live, and the data stays after a restart. Timers, countdowns, stale marks and widget sizes come next.
 
-## How it will work
+## Install
+
+There are programs for Linux and Windows on the [releases page](https://github.com/mattjoyce/stiggle/releases/latest). Each one is a single file that needs nothing else.
+
+**Linux** (use `arm64` in place of `amd64` for a Raspberry Pi or another ARM computer):
 
 ```bash
-stiggle serve                                    # start the server and the page
+curl -fLO https://github.com/mattjoyce/stiggle/releases/latest/download/stiggle-linux-amd64.tar.gz
+mkdir -p ~/.local/bin
+tar -xzf stiggle-linux-amd64.tar.gz -C ~/.local/bin ./stiggle
+stiggle version
+```
 
+If the shell does not find `stiggle`, add `~/.local/bin` to your `PATH`.
+
+**Windows** (PowerShell):
+
+```powershell
+Invoke-WebRequest https://github.com/mattjoyce/stiggle/releases/latest/download/stiggle-windows-amd64.zip -OutFile stiggle.zip
+Expand-Archive stiggle.zip stiggle
+.\stiggle\stiggle.exe version
+```
+
+The program is not signed. If you download it with a browser, Windows can ask you to confirm the first start.
+
+**macOS, or from source** (needs Go):
+
+```bash
+go install github.com/mattjoyce/stiggle@latest
+```
+
+Each release has a `checksums.txt`. The programs can be built again from the tag with `release/build.sh` and compared.
+
+## Use
+
+Start the server in the directory where it can keep its data, then open `http://localhost:8470/`:
+
+```bash
+stiggle serve
+```
+
+Send updates from the directory of your project:
+
+```bash
 stiggle use pipeline.ingest                      # choose a tab for this directory
 stiggle progress files 40/200                    # a progress bar
 stiggle status state blocked "Need a decision"   # a coloured flag
@@ -27,10 +66,32 @@ for i in $(seq 200); do
 done | stiggle pipe
 ```
 
+On another computer, set `STIGGLE_URL`, for example to `http://server-name:8470`. `stiggle -h` shows all commands.
+
 - **Tabs** hold one topic each. `pipeline.ingest` is tab `ingest` in group `pipeline`.
-- **Registers** are named values: progress, counter, status, timer, countdown or text. Each one is a widget on the page.
+- **Registers** are named values: progress, counter, status or text. Each one is a widget on the page.
 - **The log** holds events for a tab.
-- **Stale values are marked.** If a writer goes silent without saying it has finished, its values are dimmed and show their age.
+
+### The data and the settings
+
+The server keeps its data in one file, `stiggle.db`, in the directory where it starts. It writes the changes every 2 seconds and when it stops. While the server runs, there are also files that end in `-wal`. Stop the server before you copy or move the data.
+
+Options, environment variables or a `stiggle.yaml` file change the settings: see [stiggle.example.yaml](stiggle.example.yaml) and `stiggle serve -h`.
+
+To start the server with a Linux computer, put this in `~/.config/systemd/user/stiggle.service`:
+
+```ini
+[Service]
+ExecStart=%h/.local/bin/stiggle serve
+StateDirectory=stiggle
+WorkingDirectory=%S/stiggle
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+Then run `systemctl --user enable --now stiggle`, and `loginctl enable-linger` to start it without a login.
 
 ## Design choices
 
