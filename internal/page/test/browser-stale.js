@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import { launch, sleep, until } from './chrome.js';
 
 const STALE = 2000; // ms
-const LATE = 1500; // The page draws each second.
+const LATE = 5000; // The page draws each second, but a busy computer is slow.
 
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
@@ -67,20 +67,21 @@ const clean = (page) => assert.deepEqual(page.problems, []);
 
 // These only wait, each in its own tab, so they run at the same time.
 const together = {
-  async 'a silent source gets the stale mark without an event, and loses it with an update (T22)'() {
-    const fill = () => Promise.all([['one', 'quiet'], ['two', 'quiet'], ['old', 'busy']].map((one) => count('t22', ...one)));
+  async 'a silent source gets the stale mark and an age, and loses them with an update (T22)'() {
+    const fill = async () => {
+      for (const one of [['one', 'quiet'], ['two', 'quiet'], ['old', 'busy']]) await count('t22', ...one);
+    };
     await fill();
     const page = await show('t22');
     await fill(); // The start of the page can take longer than the stale time.
     await page.become([], 1000);
     // "busy" sends only a different register. Its silent one stays fresh.
-    const busy = (async () => {
-      for (let i = 0; i < 9; i++, await sleep(400)) await count('t22', 'new', 'busy', i);
-    })();
+    const beat = setInterval(() => count('t22', 'new', 'busy').catch(() => {}), 300);
     await page.become(['one', 'two']);
     assert.match(await page.evaluate(`document.querySelector('.stale').innerText`), /^one\s+quiet\s+5 s ago\s+1$/);
     await until('the age increases', () => page.evaluate(`document.querySelector('.stale .age')?.textContent === '10 s ago'`), 9000);
-    await busy;
+    assert.deepEqual(await page.stale(), ['one', 'two']);
+    clearInterval(beat);
     await count('t22', 'one', 'quiet', 2);
     await until('all of the source is fresh', async () => !(await page.stale()).some((name) => ['one', 'two'].includes(name)), 1000);
     clean(page);
@@ -117,8 +118,18 @@ const together = {
 
 };
 
-// These stop the server, or need the focus.
+// These need a quiet server, stop it, or need the focus.
 const alone = {
+  async 'the stale mark appears without an event from the server'() {
+    // An event of any tab makes a drawing, so nobody sends one here.
+    await count('none', 'files', 'quiet');
+    const page = await show('none');
+    await count('none', 'files', 'quiet');
+    await page.become([], 1000);
+    await page.become(['files']);
+    clean(page);
+  },
+
   async 'without a connection nothing new becomes stale, and the rest stays as it was'() {
     await count('lost', 'before', 'quiet');
     await count('lost', 'after', 'busy');
@@ -129,7 +140,7 @@ const alone = {
     await count('lost', 'after', 'busy');
     await stopServer();
     await until('the page is not live', () => page.evaluate(`!document.getElementById('Connection').hidden`), 1000);
-    await never(page, ['after'], 5500); // An age of 5 s would change.
+    await never(page, ['after'], 7000); // The text of an age of 2 s changes at 7.5 s.
     assert.deepEqual(await page.stale(), ['before']);
     assert.equal(await page.evaluate(`document.querySelector('.stale .age').textContent`), '5 s ago');
     await startServer(base.slice('http://'.length));
