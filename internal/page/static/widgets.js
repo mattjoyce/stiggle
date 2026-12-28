@@ -42,12 +42,16 @@ export function createWidgets(pane, remove, serverNow) {
   let tick;
   // Use the next second of the clocks in this tab. A fixed interval can draw
   // on either side of that second, and show the same value two times.
-  function drawClocks(now) {
+  function drawClocks(time, stale) {
     clearTimeout(tick);
     let next = Infinity;
-    for (const draw of clocks) next = Math.min(next, draw(now));
+    for (const draw of clocks) next = Math.min(next, draw(time, stale));
     if (Number.isFinite(next)) {
-      tick = setTimeout(() => drawClocks(serverNow()), Math.ceil(next - serverNow()));
+      tick = setTimeout(() => {
+        const time = { ...view, now: serverNow() };
+        // A source can become stale between two drawings of the page.
+        drawClocks(time, staleSources(time, time.tab));
+      }, Math.ceil(next - serverNow()));
     }
   }
 
@@ -91,9 +95,7 @@ export function createWidgets(pane, remove, serverNow) {
       }
       if (clock) {
         const value = readClock(register);
-        const since = view.since;
-        const staleAt = stale.get(register.source);
-        clocks.push((now) => clock(value, { now, since }, staleAt));
+        clocks.push((time, stale) => clock(value, time, stale.get(register.source)));
       } else {
         draw(register, view, isStale);
       }
@@ -113,7 +115,7 @@ export function createWidgets(pane, remove, serverNow) {
       stale = view.tab && staleSources(view, view.tab);
       clocks = [];
       cells(view.tab?.registers ?? []);
-      drawClocks(view.now);
+      drawClocks(view, stale);
       // Measure after all changes, so that the browser makes one layout. The
       // open cell shows all of its text, so it stays as it is.
       for (const cell of grid.children) {
