@@ -506,7 +506,7 @@ The hooks run the command `stiggle hook`, which reads one Claude Code event from
 5. When the session ends, the hook removes the register of the session and sends the end message.
 6. The hook sends the name of a tool. It does not send the input of a tool, a prompt or a message.
 7. The hook always ends with exit code 0 in 1.5 seconds. All hooks but the first and the last of a session operate in the background, so the session does not wait for them.
-8. The hooks of one session report one after the other, in the sequence in which they start. A hook waits a maximum of 0.3 seconds for the one before it. A hook that arrives after the end of the session does nothing.
+8. The hooks of one session report one after the other, in the sequence in which they start. A hook waits a maximum of 0.7 seconds for the one before it. Then it reports without waiting, and the next hook corrects a wrong state. A hook that arrives after the end of the session does nothing.
 
 ## 12. Implementation
 

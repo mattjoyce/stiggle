@@ -752,6 +752,7 @@ func TestFullTabMakesRoomForARegister(t *testing.T) {
 		return slices.ContainsFunc(f.tab("t").Registers, func(r Register) bool { return r.Name == name })
 	}
 
+	f.rejected(put(4*time.Second, "new0", "done")) // It works again and keeps what it has.
 	f.take()
 	f.ok(put(4*time.Second, "new1", "live"))()
 	if has("done") || !has("killed") || !has("live") {

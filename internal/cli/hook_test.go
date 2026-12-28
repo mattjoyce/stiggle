@@ -221,23 +221,32 @@ func TestHooksReportInSequence(t *testing.T) {
 	}
 }
 
-// A hook that was killed leaves its lock. SessionEnd must still report.
-func TestHookLockOfADeadHook(t *testing.T) {
+func TestHookReportsAWaitThatDidNotArrive(t *testing.T) {
 	t.Parallel()
 	w := newWriter(t)
 	w.env["STIGGLE_TAB"] = "work"
-	w.hookEvent("UserPromptSubmit", hookParent, "")
-	p := w.process("", io.Discard, io.Discard)
-	if err := createHookMarker(filepath.Join(p.hookSession(hookParent), hookLock)); err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
+	server := w.env["STIGGLE_URL"]
+	w.env["STIGGLE_URL"] = "http://127.0.0.1:1"
+	w.hookEvent("PermissionRequest", hookParent, `,"tool_name":"Bash"`)
+	w.env["STIGGLE_URL"] = server
+	w.hookEvent("Notification", hookParent, `,"notification_type":"permission_prompt"`)
+	w.hookStatus(parentName, "blocked", "Permission")
+}
+
+func TestHookSendsTheEndFirst(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	paths := make(chan string, 4)
+	receiver := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, req *http.Request) {
+		paths <- req.Method + " " + req.URL.Path
+		_, _ = io.WriteString(out, `{"ok":true,"warnings":[]}`)
+	}))
+	t.Cleanup(receiver.Close)
+	w.env["STIGGLE_URL"] = receiver.URL
 	w.hookEvent("SessionEnd", hookParent, "")
-	if elapsed := time.Since(start); elapsed > client.Limit {
-		t.Errorf("SessionEnd took %v", elapsed)
-	}
-	if tab := w.tab("work"); len(tab.Registers) != 0 || !tab.Sources[0].Ended {
-		t.Errorf("SessionEnd did not report: %+v", tab)
+	if first, second := <-paths, <-paths; first != "POST /api/tabs/work/end" || !strings.HasPrefix(second, "DELETE ") {
+		t.Errorf("requests = %q, %q, want the end message first", first, second)
 	}
 }
 
@@ -461,8 +470,8 @@ func TestHookWaitFiles(t *testing.T) {
 		t.Errorf("old marker directory was not cleaned: %v", err)
 	}
 	current := p.hookSession(hookParent)
-	if files, err := os.ReadDir(current); err != nil || len(files) != 1 || files[0].Name() != hookEnded {
-		t.Errorf("files after SessionEnd = %v, %v, want only %q", files, err, hookEnded)
+	if files, err := os.ReadDir(current); err != nil || len(files) != 2 || files[0].Name() != hookEnded || files[1].Name() != hookLock {
+		t.Errorf("files after SessionEnd = %v, %v, want the end and the lock", files, err)
 	}
 
 	// The wait directory is unusable. The status still goes to the server.
@@ -476,6 +485,9 @@ func TestHookWaitFiles(t *testing.T) {
 	w.hookStatus(parentName, "blocked", "Question")
 	w.hookEvent("ElicitationResult", hookParent, "")
 	w.hookStatus(parentName, "running", "")
+	w.hookEvent("Stop", hookParent, "")
+	w.hookEvent("SubagentStop", hookParent, `,"agent_id":"internal"`)
+	w.hookStatus(parentName, "idle", "")
 }
 
 func TestHookIsNotAPipeCommand(t *testing.T) {

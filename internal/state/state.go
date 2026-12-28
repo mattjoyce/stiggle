@@ -413,7 +413,7 @@ func (c *Core) room(now time.Time, tabName, registerName, sourceName string) (dr
 		return drop, nil
 	}
 	if registerName != "" && t.registers[registerName] == nil && len(t.registers) >= MaxRegisters {
-		if drop.register = t.oldestFinishedRegister(now); drop.register == "" {
+		if drop.register = t.oldestFinishedRegister(now, sourceName); drop.register == "" {
 			return drop, reject("Tab %q already has %d registers, which is the limit; use the same register name for each update, or remove one.", tabName, MaxRegisters)
 		}
 	}
@@ -430,11 +430,12 @@ func (s *source) finished(now time.Time) bool {
 }
 
 // oldestFinishedRegister gives the register with the oldest update whose source
-// is finished. For equal times, the name decides.
-func (t *tab) oldestFinishedRegister(now time.Time) string {
+// is finished. The source of the update works again, so its registers stay. For
+// equal times, the name decides.
+func (t *tab) oldestFinishedRegister(now time.Time, updating string) string {
 	var oldest *register
 	for _, r := range t.registers {
-		if s := t.sources[r.Source]; s != nil && !s.finished(now) {
+		if s := t.sources[r.Source]; r.Source == updating || (s != nil && !s.finished(now)) {
 			continue
 		}
 		if oldest == nil || cmp.Or(r.Updated.Compare(oldest.Updated), cmp.Compare(r.Name, oldest.Name)) < 0 {

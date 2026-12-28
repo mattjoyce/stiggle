@@ -130,6 +130,8 @@ func (p process) hook(ctx context.Context) {
 	}
 
 	source := hookSource(in.SessionID)
+	unlock := p.lockHooks(ctx, in.SessionID)
+	defer unlock()
 	if in.Event == "SessionStart" {
 		if in.Start != "compact" {
 			clearHookSession(p.hookSession(in.SessionID))
@@ -144,12 +146,12 @@ func (p process) hook(ctx context.Context) {
 	if in.Event == "UserPromptSubmit" {
 		in.AgentID = ""
 	}
-	unlock := p.lockHooks(ctx, in.SessionID)
-	defer unlock()
 	if !p.hookWaits(in.SessionID, in.AgentID, report.wait) {
 		return
 	}
-	p.sendHook(ctx, tab, source, chosen, report)
+	if !p.sendHook(ctx, tab, source, chosen, report) && report.state == "blocked" {
+		p.forgetWait(in.SessionID, in.AgentID)
+	}
 }
 
 func hookSource(id string) string {
@@ -205,33 +207,33 @@ func (p process) hookStart(ctx context.Context, cwd, source string) {
 	_, _ = io.WriteString(p.stdout, "No Stiggle tab is chosen for this directory.\nUse the stiggle skill before work with several steps. It says how to ask the user one time.\n")
 }
 
-func (p process) sendHook(ctx context.Context, tab, source string, chosen bool, report hookReport) {
-	if ctx.Err() != nil || (!chosen && !report.end) {
-		return
-	}
+// sendHook gives false if the server did not get all of the report.
+func (p process) sendHook(ctx context.Context, tab, source string, chosen bool, report hookReport) bool {
 	server, err := where.Server(p.lookupEnv)
 	if err != nil {
-		return
+		return false
 	}
 	// Share one deadline across both operations, including time spent waiting
 	// for a reply. The outer deadline also covers input and the file system.
 	ctx, cancel := context.WithTimeout(ctx, client.Limit)
 	defer cancel()
 	c := client.New(server, client.Limit)
-	cmd := update.Command{Tab: tab, Source: source, Name: source}
-	if chosen {
-		cmd.Verb, cmd.State, cmd.Text = update.Status, report.state, report.text
-		if report.remove {
-			cmd.Verb = update.Remove
+	send := func(cmd update.Command) bool {
+		if ctx.Err() != nil {
+			return false
 		}
+		cmd.Tab, cmd.Source = tab, source
 		_, err := c.Send(ctx, cmd)
 		var down *client.DownError
-		if errors.As(err, &down) {
-			return
-		}
+		return !errors.As(err, &down)
 	}
-	if report.end && ctx.Err() == nil {
-		cmd.Verb = update.End
-		_, _ = c.Send(ctx, cmd)
+	if chosen && !report.remove && !send(update.Command{Verb: update.Status, Name: source, State: report.state, Text: report.text}) {
+		return false
 	}
+	if report.end && !send(update.Command{Verb: update.End}) {
+		return false
+	}
+	// This is last, because perhaps there is time for only one. A register that
+	// stays shows an old state, but a source that did not end looks dead.
+	return !chosen || !report.remove || send(update.Command{Verb: update.Remove, Name: source})
 }

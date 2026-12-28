@@ -19,9 +19,8 @@ const (
 	hookMain          = "main"
 	hookEnded         = "ended"
 	hookLock          = "lock"
-	// lockPatience is short: a hook that was killed leaves its lock, and
-	// SessionEnd must still have the time to send.
-	lockPatience = 300 * time.Millisecond
+	// lockPatience leaves SessionEnd the time to send.
+	lockPatience = 700 * time.Millisecond
 )
 
 func (p process) hookSession(session string) string {
@@ -30,7 +29,8 @@ func (p process) hookSession(session string) string {
 
 // lockHooks makes the hooks of one session report one after the other. They are
 // separate processes, and without it an old state can arrive after a new one.
-// It is best effort: after lockPatience the hook continues without the lock.
+// It is best effort: with a server that needs longer than lockPatience, the hook
+// continues without the lock. The next hook then corrects a wrong state.
 func (p process) lockHooks(ctx context.Context, session string) (unlock func()) {
 	if _, err := tempstate.OpenDir(p.hookDir); err != nil {
 		return func() {}
@@ -39,16 +39,23 @@ func (p process) lockHooks(ctx context.Context, session string) (unlock func()) 
 	if _, err := tempstate.OpenDir(dir); err != nil {
 		return func() {}
 	}
-	path := filepath.Join(dir, hookLock)
-	for start := time.Now(); ; {
-		if createHookMarker(path) == nil {
-			return func() { _ = os.Remove(path) }
-		}
-		if ctx.Err() != nil || time.Since(start) > lockPatience {
-			return func() { _ = os.Remove(path) } // Its owner is probably dead.
-		}
-		time.Sleep(3 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, lockPatience)
+	defer cancel()
+	unlock, _ = tempstate.Lock(ctx, filepath.Join(dir, hookLock))
+	return unlock
+}
+
+// forgetWait is for a report that did not arrive. The notification that comes
+// later must then report the wait.
+func (p process) forgetWait(session, agent string) {
+	_ = os.Remove(filepath.Join(p.hookSession(session), waitName(agent)))
+}
+
+func waitName(agent string) string {
+	if agent == "" {
+		return hookMain
 	}
+	return hookAgentPrefix + tempstate.Key(agent)
 }
 
 // clearHookSession forgets all about a session, but not a lock.
@@ -68,11 +75,11 @@ func clearHookSession(dir string) {
 // should go to the server. The files are best effort.
 func (p process) hookWaits(session, agent string, action waitAction) bool {
 	if _, err := tempstate.OpenDir(p.hookDir); err != nil {
-		return true
+		return action != releaseWait // It is not known that this agent waited.
 	}
 	dir := p.hookSession(session)
 	if _, err := tempstate.OpenDir(dir); err != nil {
-		return true
+		return action != releaseWait // It is not known that this agent waited.
 	}
 	now := p.now()
 	_ = os.Chtimes(dir, now, now)
@@ -80,11 +87,7 @@ func (p process) hookWaits(session, agent string, action waitAction) bool {
 		return false // This hook is late.
 	}
 
-	key := hookMain
-	if agent != "" {
-		key = hookAgentPrefix + tempstate.Key(agent)
-	}
-	marker := filepath.Join(dir, key)
+	marker := filepath.Join(dir, waitName(agent))
 	switch action {
 	case forgetWaits:
 		clearHookSession(dir)
