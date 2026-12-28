@@ -26,6 +26,7 @@
 // The state is read only. The same object always means the same contents, so a
 // part can compare with === to skip work, and keeps its elements.
 import './library.js';
+import { countBlocked } from './badges.js';
 import { clockTime, setText } from './dom.js';
 import { follow } from './live.js';
 import { createLog } from './log.js';
@@ -53,6 +54,8 @@ let waiting = false;
 let drawn = -DRAW_INTERVAL;
 let connected = false;
 let removed = null;
+let fault = false;
+let titleWaits = false;
 
 const feed = follow(() => {
   if (feed.live && !connected) checkProgram();
@@ -61,6 +64,7 @@ const feed = follow(() => {
   removed = feed.state.removed;
   connected = feed.live;
   schedule();
+  scheduleTitle();
 });
 addEventListener('hashchange', schedule);
 setInterval(schedule, 1000);
@@ -80,7 +84,7 @@ function draw() {
   const { tab, notice, stay } = pick(feed.state, location.hash, shown);
   shown = tab?.name ?? null;
   const view = { state: feed.state, tab, notice, stay, live: feed.live, now: feed.now(), since: feed.since };
-  let fault = false;
+  fault = false;
   for (const part of parts) {
     try {
       part.update(view);
@@ -89,18 +93,35 @@ function draw() {
       console.error(err);
     }
   }
-  showConnection(fault);
+  showConnection();
   byId('Empty').hidden = !feed.live || tab !== null;
   byId('Split').hidden = tab === null;
 }
 
-function showConnection(fault) {
+function showConnection() {
   const old = !feed.live || fault;
   document.body.classList.toggle('old', old);
   connection.hidden = !old;
-  document.title = old ? 'Stiggle (not live)' : 'Stiggle';
+  showTitle();
   if (fault) setText(connection, 'The page has a fault and does not show all values. Load it again.');
   else if (feed.since) setText(connection, `Not connected since ${clockTime(feed.since)}. The values are old. The page tries again.`);
+}
+
+// scheduleTitle does not wait for a drawing: the title is the only part that the
+// user sees while they look at a different page, and then there are no drawings.
+function scheduleTitle() {
+  if (titleWaits) return;
+  titleWaits = true;
+  setTimeout(() => {
+    titleWaits = false;
+    showTitle();
+  }, DRAW_INTERVAL);
+}
+
+function showTitle() {
+  const count = countBlocked(feed.state.tabs);
+  if (!feed.live || fault) document.title = 'Stiggle (not live)';
+  else document.title = count > 0 ? `(${count}) Stiggle` : 'Stiggle';
 }
 
 // checkProgram loads the page again if the server now has a different version

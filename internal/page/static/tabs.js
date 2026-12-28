@@ -1,7 +1,9 @@
-// The tab strip and the addresses (SPEC.md 10.1 and 10.7, card R3.3).
+// The tab strip with its numbers, and the addresses (SPEC.md 10.1, 10.6 and
+// 10.7). badges.js has the rule for the numbers.
 //
 // The address holds the selection. The page calls pick before each drawing,
 // and passes the tab it last showed so a removed tab can have a neighbour.
+import { KINDS, badgeText, countTab, sum } from './badges.js';
 import { element, keyed, setText } from './dom.js';
 
 function groupOf(name) {
@@ -60,25 +62,69 @@ export function pick({ tabs, removed }, hash, shown) {
   return { tab: nearest(), notice: 'Tab or group not found', stay: true };
 }
 
+const icons = { blocked: 'hand', error: 'circle-xmark', stale: 'clock' };
+
+// badgesIn gives a function that shows counts, without those that are zero.
+function badgesIn(parent) {
+  const show = keyed(parent, {
+    key: ({ kind }) => kind,
+    create: ({ kind }) => {
+      const badge = element('span', `badge badge-${kind}`);
+      const icon = element('wa-icon', 'badge-icon');
+      icon.name = icons[kind];
+      badge.append(icon, element('span', 'badge-count'));
+      return badge;
+    },
+    update(badge, { kind, count }) {
+      setText(badge.lastChild, count);
+      badge.title = badgeText(kind, count);
+    },
+  });
+  return (counts) => show(KINDS.filter((kind) => counts[kind] > 0).map((kind) => ({ kind, count: counts[kind] })));
+}
+
+// linksIn gives list(items), which shows the links, and count(countsOf), which
+// shows their numbers. countsOf gives the counts of an item.
 function linksIn(row) {
-  return keyed(row, {
+  let items = [];
+  const badges = new WeakMap(); // The function for the numbers of each link.
+  const links = keyed(row, {
     key: (item) => item.name,
     create: () => {
       const link = element('a', 'strip-link');
-      link.append(element('span', 'strip-label'));
+      const name = element('span', 'strip-name');
+      name.append(element('span', 'strip-label'));
+      const numbers = element('span', 'strip-badges');
+      link.append(name, numbers);
+      badges.set(link, badgesIn(numbers));
       return link;
     },
     update(link, item) {
-      setText(link.firstChild, item.label);
+      setText(link.firstChild.firstChild, item.label);
       link.href = address(item.name, item.group);
       link.classList.toggle('strip-group', item.group);
-      // A tab can have the name of its group.
-      if (item.group) link.setAttribute('aria-label', `${item.name}, group`);
-      else link.removeAttribute('aria-label');
       if (item.current) link.setAttribute('aria-current', item.group ? 'true' : 'page');
       else link.removeAttribute('aria-current');
     },
   });
+  return {
+    list(next) {
+      items = next;
+      links(items);
+    },
+    count(countsOf) {
+      items.forEach((item, i) => {
+        const link = row.children[i];
+        const counts = countsOf(item);
+        // A tab can have the name of its group.
+        const name = [item.label, ...(item.group ? ['group'] : []),
+          ...KINDS.filter((kind) => counts[kind] > 0).map((kind) => badgeText(kind, counts[kind]))].join(', ');
+        if (link.getAttribute('aria-label') === name) return; // It contains all that shows here.
+        link.setAttribute('aria-label', name);
+        badges.get(link)(counts);
+      });
+    },
+  };
 }
 
 function isVisible(row, link) {
@@ -122,48 +168,66 @@ export function createTabs(strip) {
   let shown = null;
   return {
     update(view) {
-      const tabs = view.state.tabs;
-      const selected = view.tab?.name ?? null;
-      const hash = location.hash;
-      setText(status, view.live ? view.notice : ''); // Old values cannot tell what exists.
-      if (!view.stay) {
-        // Keep the tab when an earlier tab arrives. Keep Back for user clicks.
-        const next = selected === null ? '' : address(selected);
-        if (next !== hash) history.replaceState(history.state, '', next || location.pathname + location.search);
-      }
-
-      if (shown === selected && tabs.length === names.length &&
-          tabs.every((tab, i) => tab.name === names[i])) return;
-      // A change of the list must not scroll away from the place of the user:
-      // the link with the focus, or else the current tab, if all of it is visible.
-      const moved = shown !== selected;
-      const stays = rows.map((row) => [document.activeElement, currentIn(row)]
-        .find((link) => row.contains(link) && isVisible(row, link)));
-      shown = selected;
-      names = tabs.map((tab) => tab.name);
-
-      const groups = new Map();
-      for (const name of names) {
-        const group = groupOf(name);
-        if (!groups.has(group)) groups.set(group, []);
-        groups.get(group).push(name);
-      }
-      const activeGroup = selected === null ? null : groupOf(selected);
-      const focused = document.activeElement;
-      const hadFocus = strip.contains(focused);
-      upperLinks([...groups.keys()].sort().map((name) => ({
-        name, label: name, group: groups.get(name).some((tab) => tab !== name), current: name === activeGroup,
-      })));
-      const members = groups.get(activeGroup) ?? [];
-      lower.hidden = !members.some((name) => name !== activeGroup);
-      lowerLinks(lower.hidden ? [] : members.map((name) => ({
-        name, label: name === activeGroup ? name : name.slice(activeGroup.length + 1), group: false, current: name === selected,
-      })));
-      if (hadFocus && !focused.isConnected) {
-        (lower.querySelector('[aria-current]') ?? upper.querySelector('[aria-current]'))?.focus({ preventScroll: true });
-      }
-      if (moved) reveal();
-      else rows.forEach((row, i) => show(row, stays[i]?.isConnected ? stays[i] : null));
+      showLinks(view);
+      showCounts(view);
     },
   };
+
+  function showCounts(view) {
+    const tabs = new Map(view.state.tabs.map((tab) => [tab.name, countTab(view, tab)]));
+    const groups = new Map();
+    for (const [name, counts] of tabs) {
+      const group = groupOf(name);
+      groups.set(group, sum([groups.get(group), counts]));
+    }
+    const countsOf = ({ name, group }) => (group ? groups : tabs).get(name);
+    upperLinks.count(countsOf);
+    lowerLinks.count(countsOf);
+  }
+
+  // showLinks changes the links only if the tabs or the selection changed.
+  function showLinks(view) {
+    const tabs = view.state.tabs;
+    const selected = view.tab?.name ?? null;
+    const hash = location.hash;
+    setText(status, view.live ? view.notice : ''); // Old values cannot tell what exists.
+    if (!view.stay) {
+      // Keep the tab when an earlier tab arrives. Keep Back for user clicks.
+      const next = selected === null ? '' : address(selected);
+      if (next !== hash) history.replaceState(history.state, '', next || location.pathname + location.search);
+    }
+
+    if (shown === selected && tabs.length === names.length &&
+        tabs.every((tab, i) => tab.name === names[i])) return;
+    // A change of the list must not scroll away from the place of the user:
+    // the link with the focus, or else the current tab, if all of it is visible.
+    const moved = shown !== selected;
+    const stays = rows.map((row) => [document.activeElement, currentIn(row)]
+      .find((link) => row.contains(link) && isVisible(row, link)));
+    shown = selected;
+    names = tabs.map((tab) => tab.name);
+
+    const groups = new Map();
+    for (const name of names) {
+      const group = groupOf(name);
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(name);
+    }
+    const activeGroup = selected === null ? null : groupOf(selected);
+    const focused = document.activeElement;
+    const hadFocus = strip.contains(focused);
+    upperLinks.list([...groups.keys()].sort().map((name) => ({
+      name, label: name, group: groups.get(name).some((tab) => tab !== name), current: name === activeGroup,
+    })));
+    const members = groups.get(activeGroup) ?? [];
+    lower.hidden = !members.some((name) => name !== activeGroup);
+    lowerLinks.list(lower.hidden ? [] : members.map((name) => ({
+      name, label: name === activeGroup ? name : name.slice(activeGroup.length + 1), group: false, current: name === selected,
+    })));
+    if (hadFocus && !focused.isConnected) {
+      (lower.querySelector('[aria-current]') ?? upper.querySelector('[aria-current]'))?.focus({ preventScroll: true });
+    }
+    if (moved) reveal();
+    else rows.forEach((row, i) => show(row, stays[i]?.isConnected ? stays[i] : null));
+  }
 }

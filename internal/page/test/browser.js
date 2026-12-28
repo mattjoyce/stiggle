@@ -88,7 +88,7 @@ const tests = {
       dialog.open = true;
       await new Promise((resolve) => setTimeout(resolve, 600));
       const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
-      const found = all(document).filter((e) => e.localName === 'wa-icon' && !e.closest('.cell')).map((e) => [e.library, e.name, !!e.shadowRoot.querySelector('path')].join());
+      const found = all(document).filter((e) => e.localName === 'wa-icon' && !e.closest('.cell, .badge')).map((e) => [e.library, e.name, !!e.shadowRoot.querySelector('path')].join());
       dialog.remove();
       return found.sort();
     })()`);
