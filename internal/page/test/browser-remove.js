@@ -1,0 +1,89 @@
+// Run with Node and Chrome: node internal/page/test/browser-remove.js [screenshot directory]
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { launch, until } from './chrome.js';
+
+const shots = process.argv[2];
+const work = mkdtempSync(path.join(tmpdir(), 'stiggle-remove-'));
+const program = path.join(work, process.platform === 'win32' ? 'stiggle.exe' : 'stiggle');
+execFileSync('go', ['build', '-o', program, '.'], { cwd: path.join(import.meta.dirname, '../../..'), stdio: 'inherit' });
+const server = spawn(program, ['serve', '--addr', '127.0.0.1:0'], { cwd: work, stdio: ['ignore', 'pipe', 'inherit'] });
+let browser;
+try {
+  const [line] = await once(server.stdout.setEncoding('utf8'), 'data');
+  const base = /http:\/\/[\d.:]*\d/.exec(line)[0];
+  const send = async (method, target, data) => {
+    const reply = await fetch(`${base}/api/tabs/${target}`, { method, body: JSON.stringify({ source: 'worker', ...data }) });
+    assert.equal(reply.status, 200);
+  };
+  for (const tab of ['g.one', 'g.two', 'solo']) {
+    for (const name of ['files', 'errors']) await send('PUT', `${tab}/reg/${name}`, { type: 'progress', value: 40, total: 200 });
+    for (const text of ['one', 'two']) await send('POST', `${tab}/log`, { text });
+  }
+  browser = await launch();
+  const page = await browser.open(`${base}/#g.one`);
+  const second = await browser.open(`${base}/#g.one`);
+  const names = `[...document.querySelectorAll('.cell .name')].map((name) => name.textContent).join()`;
+  const both = async (what, expression) => {
+    await until(what, () => page.evaluate(expression));
+    await until(`${what} in the second page`, () => second.evaluate(expression));
+  };
+  const click = (selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const open = `document.querySelector('wa-dialog').open`;
+  const shot = async (name) => {
+    if (!shots) return;
+    await new Promise((resolve) => setTimeout(resolve, 400)); // The dialog opens slowly.
+    const { data } = await page.call('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(path.join(shots, `${name}.png`), Buffer.from(data, 'base64'));
+  };
+
+  await both('two registers', `${names} === 'files,errors'`);
+  await click('.remove[aria-label="Remove files"]');
+  await both('one register', `${names} === 'errors'`);
+  assert.equal(await page.evaluate(open), false);
+  console.log('ok   a register goes from each open page');
+
+  await click('.remove-log');
+  await until('the question', () => page.evaluate(open));
+  await shot('question');
+  await page.evaluate(`[...document.querySelectorAll('wa-dialog wa-button')].find((b) => b.textContent === 'Cancel').click()`);
+  await until('no question', () => page.evaluate(`!${open}`));
+  assert.equal(await page.evaluate(`document.querySelectorAll('#log .line').length`), 2);
+  const yes = `[...document.querySelectorAll('wa-dialog wa-button')].find((b) => b.textContent === 'Remove').click()`;
+  await click('.remove-log');
+  await until('the question', () => page.evaluate(open));
+  await page.evaluate(yes);
+  await both('no log lines', `document.querySelectorAll('#log .line').length === 0`);
+  await until('no question', () => page.evaluate(`!${open}`));
+  assert.equal(await page.evaluate(`document.querySelector('${'.remove-log'}').disabled`), true);
+  console.log('ok   the log asks first, and Cancel removes nothing');
+
+  const strip = `[...document.querySelectorAll('#strip a')].map((a) => a.textContent).join()`;
+  for (const [want, group] of [['g,solo,two', true], ['solo', false]]) {
+    await click('.remove-tab');
+    await until('the question', () => page.evaluate(open));
+    await page.evaluate(`${yes};${yes}`); // Two quick clicks.
+    await both(`the strip is ${want}`, `${strip} === '${want}'`);
+    await until('no question', () => page.evaluate(`!${open}`));
+    assert.equal(await page.evaluate(`${strip}.includes('g,')`), group);
+  }
+  assert.equal(await page.evaluate(`document.querySelector('wa-dialog').label.includes('g.two')`), true);
+  console.log('ok   a group goes with its last tab');
+
+  server.kill('SIGSTOP');
+  await page.evaluate(`window.fetch = async () => { throw new Error('no answer'); }`);
+  await click('.remove[aria-label="Remove files"]');
+  await until('the fault', () => page.evaluate(`${open} && document.querySelector('.remove-message').textContent.includes('no answer')`));
+  await shot('fault');
+  server.kill('SIGCONT');
+  assert.equal(await page.evaluate(names), 'files,errors');
+  console.log('ok   a removal that fails says so');
+} finally {
+  await browser?.close();
+  server.kill('SIGKILL');
+  rmSync(work, { recursive: true, force: true, maxRetries: 5 });
+}

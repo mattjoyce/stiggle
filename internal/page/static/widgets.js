@@ -25,8 +25,9 @@ const icons = new Map([
 
 // createWidgets is called one time. update(view) is called for each drawing,
 // also each second when nothing changed, so that a rate or an age can change.
-// Refer to page.js for the view.
-export function createWidgets(pane) {
+// Refer to page.js for the view. remove(tab, register) is called with two names
+// when the user removes a register.
+export function createWidgets(pane, remove) {
   const grid = element('div', 'grid');
   grid.setAttribute('role', 'list');
   pane.append(grid);
@@ -46,7 +47,13 @@ export function createWidgets(pane) {
       const source = element('span', 'source');
       head.append(name, source);
       card.append(head);
-      cell.append(card);
+      const cross = element('button', 'remove');
+      cross.type = 'button';
+      cross.title = `Remove ${register.name}`;
+      cross.setAttribute('aria-label', cross.title);
+      cell.append(card, cross);
+      const tab = view.tab.name;
+      cross.addEventListener('click', () => remove(tab, register.name));
       const { texts, draw } = kinds[kind(register)](card, cell);
       made.set(cell, { name, source, texts: [name, source, ...texts], draw });
       return cell;

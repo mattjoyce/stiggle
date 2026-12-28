@@ -195,7 +195,11 @@ const tests = {
     const cut = await page.evaluate(`[...document.querySelectorAll('.cell[tabindex]')].map((cell) => cell.querySelector('.name').textContent)`);
     assert.deepEqual(cut, [name64, name64, 'long-text', 'one-word', 'text', 'word', 'wide']);
     await page.evaluate(`document.querySelector('.cell[tabindex]').focus()`);
-    for (let i = 0; i < 3; i++) await key(page, 'Tab');
+    // The remove buttons are between the cells.
+    const nextCell = async () => {
+      do await key(page, 'Tab'); while (await page.evaluate(`document.activeElement.className === 'remove'`));
+    };
+    for (let i = 0; i < 3; i++) await nextCell();
     for (const name of cut.slice(3)) {
       const [focused, hidden, visible] = await page.evaluate(`(() => {
         const cell = document.activeElement;
@@ -207,7 +211,7 @@ const tests = {
       })()`);
       assert.deepEqual([focused, hidden, visible], [name, [], true]);
       if (name === 'text') await shoot(page, 'open-cell-dark');
-      await key(page, 'Tab');
+      await nextCell();
     }
     await page.evaluate(`document.querySelector('.cell[tabindex]').focus()`);
     await sleep(1200);
@@ -362,6 +366,7 @@ try {
     } catch (err) {
       failed++;
       console.log(`FAIL ${name}\n${err.stack}`);
+      await browser.report();
     }
     await browser.closePages();
   }

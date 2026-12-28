@@ -40,6 +40,7 @@ export async function launch() {
   const replies = new Map();
   const listeners = new Set();
   let targets = [];
+  let pages = [];
   let last = 0;
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
@@ -57,15 +58,16 @@ export async function launch() {
   // open gives a new page. rewrite can change replies: it gets { url, method,
   // body, headers } and gives the parts that are different, or nothing.
   async function open(url, { rewrite, theme = 'dark' } = {}) {
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', newWindow: true });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const call = (method, params) => send(method, params, sessionId);
-    const page = { requests: [], problems: [], loads: 0, call };
+    const page = { requests: [], problems: [], said: [], loads: 0, call };
     listeners.add(async ({ sessionId: from, method, params }) => {
       if (from !== sessionId) return;
       if (method === 'Network.requestWillBeSent') page.requests.push(params.request.url);
       if (method === 'Page.loadEventFired') page.loads++;
       if (method === 'Runtime.exceptionThrown') page.problems.push(`exception: ${params.exceptionDetails.exception?.description}`);
+      if (method === 'Runtime.consoleAPICalled') page.said.push(params.args.map((arg) => arg.value ?? arg.description).join(' '));
       if (method === 'Runtime.consoleAPICalled' && ['error', 'warning', 'assert'].includes(params.type)) {
         page.problems.push(`console: ${params.args.map((arg) => arg.value ?? arg.description).join(' ')}`);
       }
@@ -91,6 +93,7 @@ export async function launch() {
     page.theme = (value) => call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
     page.screenshot = async () => Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64');
     targets.push(targetId);
+    pages.push(page);
     for (const domain of ['Page', 'Network', 'Runtime', 'Log']) await call(`${domain}.enable`);
     if (rewrite) {
       await call('Fetch.enable', { patterns: ['*/api/state', '*/'].map((urlPattern) => ({ urlPattern, requestStage: 'Response' })) });
@@ -102,9 +105,19 @@ export async function launch() {
     return page;
   }
 
+  // report tells what each open page knows. Use it after a test that failed.
+  async function report() {
+    for (const page of pages) {
+      const shows = await page.evaluate(`[location.href, document.title, document.visibilityState,
+        document.getElementById('connection')?.innerText].join(' | ')`).catch((err) => err.message);
+      console.log([`     page: ${shows}`, ...page.said.slice(-5), ...page.requests.slice(-4)].join('\n       '));
+    }
+  }
+
   async function closePages() {
     for (const targetId of targets) await send('Target.closeTarget', { targetId });
     targets = [];
+    pages = [];
     listeners.clear();
   }
 
@@ -114,5 +127,5 @@ export async function launch() {
     await ended;
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
-  return { open, closePages, close };
+  return { open, report, closePages, close };
 }

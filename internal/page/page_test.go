@@ -32,12 +32,12 @@ func get(t *testing.T, method, target string, header http.Header) *httptest.Resp
 func TestFiles(t *testing.T) {
 	t.Parallel()
 	for target, contentType := range map[string]string{
-		"/":                                     "text/html; charset=utf-8",
-		"/page.js":                              "text/javascript; charset=utf-8",
-		"/colours.css":                          "text/css; charset=utf-8",
-		"/lib/icons/check.svg":                  "image/svg+xml",
-		"/lib/webawesome/components/tab/tab.js": "text/javascript; charset=utf-8",
-		"/third-party-notices.txt":              "text/plain; charset=utf-8",
+		"/":                    "text/html; charset=utf-8",
+		"/page.js":             "text/javascript; charset=utf-8",
+		"/colours.css":         "text/css; charset=utf-8",
+		"/lib/icons/check.svg": "image/svg+xml",
+		"/lib/webawesome/components/dialog/dialog.js": "text/javascript; charset=utf-8",
+		"/third-party-notices.txt":                    "text/plain; charset=utf-8",
 	} {
 		reply := get(t, http.MethodGet, target, nil)
 		if reply.Code != http.StatusOK || reply.Body.Len() == 0 {

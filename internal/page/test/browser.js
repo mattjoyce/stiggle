@@ -89,8 +89,8 @@ const tests = {
       dialog.remove();
       return found.sort();
     })()`);
-    assert.deepEqual(icons, ['default,table-columns,true', 'system,xmark,true']);
-    const names = ['button', 'dialog', 'icon', 'progress-bar', 'split-panel', 'tab', 'tab-group'];
+    assert.deepEqual(icons, ['default,eraser,true', 'default,table-columns,true', 'default,trash,true', 'system,xmark,true', 'system,xmark,true']);
+    const names = ['button', 'dialog', 'icon', 'progress-bar', 'split-panel'];
     assert.deepEqual(await page.evaluate(`${JSON.stringify(names)}.filter((name) => !customElements.get('wa-' + name))`), []);
     const others = page.requests.filter((url) => !url.startsWith(`${base}/`) && !url.startsWith('data:'));
     assert.deepEqual(others, []);
@@ -286,6 +286,7 @@ try {
     } catch (err) {
       failed++;
       console.log(`FAIL ${name}\n${err.stack}`);
+      await browser.report();
     }
     // Each page holds one of the 6 connections that a browser permits.
     await browser.closePages();

@@ -1,0 +1,42 @@
+/* The removal of a register, a log or a tab (card R3.6). */
+.cell > .remove {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: var(--st-background);
+  color: var(--st-quiet);
+  font: 18px/22px var(--wa-font-family-body);
+  cursor: pointer;
+  opacity: 0;
+}
+/* The sign is not text of the cell, so a copy or a search does not find it. */
+.cell > .remove::before {
+  content: "×" / ""; /* Nothing for a screen reader: the button has a label. */
+}
+.cell:hover > .remove, .cell > .remove:focus-visible {
+  opacity: 1;
+}
+.cell > .remove:hover, .cell > .remove:focus-visible {
+  color: var(--st-error);
+}
+.cell > .remove:focus-visible {
+  outline: 2px solid var(--st-accent);
+  outline-offset: -2px;
+}
+/* A finger cannot point, so the button always shows, beside the source. */
+@media (hover: none) {
+  .cell > .remove { opacity: 1; }
+  .cell .source { margin-right: 18px; }
+}
+/* Old values: a removal does not reach the server. */
+.old .remove {
+  visibility: hidden;
+}
+.remove-message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

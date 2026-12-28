@@ -7,6 +7,7 @@
 //   widgets.js  #registers  the registers of the tab
 //   log.js      #log        the log of the tab
 //   split.js    #split      the division, with a button in #tools
+//   remove.js   #tools      two buttons, and the dialog for all removals
 //
 // A part is made one time with its element. Then update(view) is called when
 // something changed, a maximum of 10 times each second, and also each second
@@ -24,6 +25,7 @@ import './library.js';
 import { clockTime, setText } from './dom.js';
 import { follow } from './live.js';
 import { createLog } from './log.js';
+import { createRemoval } from './remove.js';
 import { createSplit } from './split.js';
 import { createTabs, pick } from './tabs.js';
 import { createWidgets } from './widgets.js';
@@ -32,8 +34,11 @@ const DRAW_INTERVAL = 100; // ms
 
 const byId = (id) => document.getElementById(id);
 const connection = byId('connection');
-const parts = [createTabs(byId('strip')), createWidgets(byId('registers')), createLog(byId('log'))];
 createSplit(byId('split'), byId('tools'));
+const removal = createRemoval(byId('tools'));
+const parts = [
+  createTabs(byId('strip')), createWidgets(byId('registers'), removal.register), createLog(byId('log')), removal,
+];
 
 let shown = null; // The name of the tab.
 let waiting = false;

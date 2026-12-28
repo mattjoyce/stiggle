@@ -322,13 +322,25 @@ stiggle end
 3. The first item in the second row is `all`. It shows the group view.
 4. When the user selects a tab that has no group, the page does not show a second row.
 5. Before rung R6, there is no group view. The second row has no `all` item. When the user selects a group, the page shows the first tab of the group.
+6. The tabs are usual links. The browser can open them in a new window, and Back and Forward operate.
+7. The strip always has the height of two rows, so that the panes do not move.
 
 ### 10.2 Tab view
 
 1. The register pane shows the registers as widgets.
 2. The log pane shows the log lines. The newest line is at the bottom.
 3. Each log line shows the time, the source and the text. Lines of level `warn` and `error` have different colours. Lines of level `info` have no colour mark.
-4. The user can set the direction of the division between the panes: horizontal or vertical. This is a page setting.
+4. The user can set the direction of the division between the panes: horizontal or vertical. This is a page setting. At first, the registers get 69% of the window. The user can move the division from 10% to 90%.
+5. The log follows the newest line while the user is at the end. When the user reads older lines, the view does not move, and a button shows that there are new lines. Each tab keeps its own position.
+6. A line shows its date when the date is different from the line before.
+7. If the window is 640 pixels wide or less, the panes are always one above the other.
+
+### 10.2.1 Connection
+
+1. When the page has no connection, a band shows the time when it was lost. The old values stay, with less contrast.
+2. The server sends a comment each 15 seconds. If the page gets nothing for 40 seconds, it connects again.
+3. After each new connection, the page gets the full state. If the program has a different version, the page loads itself again.
+4. A browser permits approximately 6 open pages for one server.
 
 ### 10.3 Widgets
 
@@ -336,7 +348,7 @@ stiggle end
 2. A widget uses its area for data. It has no decoration.
 3. Widgets are in a grid of equal cells, in the order of the sequence numbers. The grid has as many columns as the width permits.
 4. The page uses the components of an existing library where a component is applicable. The selected library is Web Awesome (free version).
-5. The page uses the library for the tabs, the division between the panes, the progress bar, icons, buttons and dialogs. It uses plain HTML for the cells of the grid and for the badges, because the library components add decoration.
+5. The page uses the library for the division between the panes, the progress bar, icons, buttons and dialogs. It uses plain HTML for the cells of the grid and for the badges, because the library components add decoration.
 6. The program contains only the library files that the page uses, their icons and their licences. A script makes the list of files.
 7. The page does not load files from the internet. The server sends a content security policy that permits only its own files and `data:` addresses.
 
@@ -350,6 +362,9 @@ stiggle end
 | `text` | Value. |
 
 The clock display is one small custom element. The library does not have one.
+
+1. A rate shows only when there are sufficient updates to calculate it. An estimated time shows only with a rate, a total and a state that is not at its end.
+2. A text that is too long is cut in its cell. The full text shows when the cell has the focus.
 
 ### 10.4 Register sizes (rung R6)
 
@@ -380,7 +395,10 @@ This section is part of rung R6. Before that, the server stores the `size` field
 2. If there is no tab with that name, the address opens the group with that name.
 3. The address `/#group/` always opens the group. The `all` item uses this address.
 4. The user can remove a register, the log of a tab, or a full tab from the page.
-5. A group disappears when its last tab is removed.
+5. A group disappears when its last tab is removed. If the user looks at a tab that is removed, the page shows the tab beside it.
+6. The page asks before it removes a log or a tab. It removes a register immediately, but on a touch screen it asks first.
+7. If a removal fails, the page tells the user. While there is no connection, the page does not offer removals.
+8. If there is no tab with the name in the address, the page says so and waits for it. Capital and small letters are different in the address.
 
 ### 10.8 Colours
 
@@ -572,11 +590,10 @@ Contents: section 11.
 | 18 | Which quality rules apply? | The go-quality gate must pass at the end of each rung. |
 | 19 | Which version of Ashlar? | A released version, first v0.4.0. Not a local copy. |
 | 20 | Which colours does the page use? | Trapped in Amber: Moonlight for dark, Golden Hour for light. The system setting selects the theme. |
-| 21 | Which parts of Web Awesome does the page use? | Version 3.16.0: tabs, split panel, progress bar, icon, button and dialog. Plain HTML for cells and badges. A test in a browser with no internet connection was satisfactory. |
+| 21 | Which parts of Web Awesome does the page use? | Version 3.16.0: split panel, progress bar, icon, button and dialog. Plain HTML for cells, badges and, since R3, tabs (decision 47). A test in a browser with no internet connection was satisfactory. |
 | 22 | How does the page stay independent of the internet? | The icons are local files, and a content security policy blocks all other servers. |
 | 23 | Where can options be in a command? | At any position before `--`. All that comes after `--` is text. |
 | 24 | Are all parts of the automatic checks fixed to one version? | No. The actions and the go-quality workflow are fixed by commit. The rules of go-quality, its installer and the runner image can change. This is satisfactory while the checks do not publish a program. Examine it again at R4.2. |
-
 | 25 | What occurs with an unknown `state`? | The update is rejected and the error gives the permitted states. The server cannot select a correct state for the writer, and an incorrect state misleads the user. |
 | 26 | What occurs with an unknown `size` or `level`? | `ERROR` is `error`: capital letters are corrected. If it is still not known, the size is ignored and the level becomes `info`. The reply contains a warning. |
 | 27 | What does a `total` of 0 mean? | There is nothing to do. It is permitted, with no percentage. |
@@ -599,5 +616,12 @@ Contents: section 11.
 | 44 | What does a combined `inc` of two writers show as its source? | The writer whose command is sent last. The value is correct, and each writer is recorded. |
 | 45 | When does a mistake with `serve` give exit code 1? | When the first word is an option, because a supervisor starts the server like that. In all other cases it can be the script of a writer, and the exit code is 0. |
 | 46 | What occurs when the work directory was removed? | Its name does not count, because a new directory with that name belongs to a different writer. |
+| 47 | Why does the page not use the tabs of the library? | They are buttons that show a part of one page. Our tabs are addresses. Links give a new window, Back, Forward and a copy of the address with no code. |
+| 48 | Why does the page not use `EventSource`? | It hides the comments of the server, thus a dead connection looks live. The page reads the stream with `fetch`. |
+| 49 | What does the page do with old values when the connection is lost? | It shows them with less contrast and with the time of the loss. An old value that looks live is false. |
+| 50 | What occurs with an open page when a new version of the program starts? | It loads itself again. The page and the API are always from the same program. |
+| 51 | Which removals does the page confirm? | A log and a tab, because they cannot come back. A register comes back with the next update, thus there is no question. On a touch screen an accidental touch is probable, thus there is one. |
+| 52 | How does a user read a text that is cut? | They select the cell with the mouse or the keyboard. The cells stay equal, and nothing depends on a pointer. |
+| 53 | When does the page show an estimate? | Only when it can calculate one. A false estimate is worse than none. The estimate is too short while the total continues to increase. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 46 are from 2026-12-28.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 53 are from 2026-12-28.

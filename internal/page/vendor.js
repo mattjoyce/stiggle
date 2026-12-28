@@ -15,11 +15,11 @@ const WEB_AWESOME = '3.16.0';
 const FONT_AWESOME = '7.3.0';
 
 const entries = [
-  ...['button', 'dialog', 'icon', 'progress-bar', 'split-panel', 'tab', 'tab-group'].map((name) => `components/${name}/${name}.js`),
+  ...['button', 'dialog', 'icon', 'progress-bar', 'split-panel'].map((name) => `components/${name}/${name}.js`),
   'components/icon/library.js',
   'styles/themes/default.css',
 ];
-const icons = ['check', 'circle-xmark', 'clock', 'hand', 'pause', 'play', 'table-columns', 'trash', 'triangle-exclamation', 'xmark'];
+const icons = ['check', 'circle-xmark', 'clock', 'eraser', 'hand', 'pause', 'play', 'table-columns', 'trash', 'triangle-exclamation', 'xmark'];
 
 // The packages inside the library files. Each one has its licence in
 // static/third-party-notices.txt.

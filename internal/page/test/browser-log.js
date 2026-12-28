@@ -211,7 +211,7 @@ const tests = {
       await until('the page shows lines', () => page.evaluate(`document.querySelectorAll('.line').length > 0`));
       await sleep(400);
     };
-    assert.deepEqual(await state(), ['vertical', 65]);
+    assert.deepEqual(await state(), ['vertical', 69]);
     await shot(page, 'stacked-dark');
 
     // The place of the log survives a change of direction and back.
@@ -267,7 +267,7 @@ const tests = {
     // A narrow screen: one above the other, and the choice of the user stays.
     await viewport(page, 390, 780);
     await sleep(400);
-    assert.deepEqual(await state(), ['vertical', 65]);
+    assert.deepEqual(await state(), ['vertical', 69]);
     assert.equal(await page.evaluate(`document.querySelector('#tools wa-button').hidden`), true);
     const [registers, lines] = await sizes();
     assert.ok(registers[0] === 390 && lines[0] === 390 && lines[1] > 100);
@@ -284,7 +284,7 @@ const tests = {
     for (const rubbish of ['{', 'null', '7', '{"direction":"__proto__","stacked":"9","beside":null}', '{"direction":"constructor","stacked":1e999}']) {
       await page.evaluate(`localStorage.setItem('stiggle.split', ${JSON.stringify(rubbish)})`);
       await reload();
-      assert.deepEqual(await state(), ['vertical', 65], rubbish);
+      assert.deepEqual(await state(), ['vertical', 69], rubbish);
     }
     await page.evaluate(`localStorage.setItem('stiggle.split', '{"direction":"beside","beside":400}')`);
     await reload();
@@ -293,7 +293,7 @@ const tests = {
       source: `Object.defineProperty(window, 'localStorage', { get() { throw new Error('no storage'); } });`,
     });
     await reload();
-    assert.deepEqual(await state(), ['vertical', 65]);
+    assert.deepEqual(await state(), ['vertical', 69]);
     await click();
     assert.deepEqual(await state(), ['horizontal', 60]);
     assert.deepEqual(page.problems, []);
@@ -378,6 +378,7 @@ try {
     } catch (err) {
       failed++;
       console.log(`FAIL ${name}\n${err.stack}`);
+      await browser.report();
     }
     await browser.closePages();
   }

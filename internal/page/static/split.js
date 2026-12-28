@@ -9,7 +9,7 @@
 const KEY = 'stiggle.split';
 const ORIENTATION = { stacked: 'vertical', beside: 'horizontal' };
 // The register pane in percent. The limits are --min and --max of page.css.
-const START = { stacked: 65, beside: 60 };
+const START = { stacked: 69, beside: 60 };
 const LEAST = 10;
 const MOST = 90;
 const NARROW = '(max-width: 640px)'; // A phone in the hand.
