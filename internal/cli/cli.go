@@ -54,23 +54,15 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runServe(slices.Concat(args[:at], args[at+1:]), stdout, stderr)
 	}
 	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
-		_, _ = fmt.Fprintln(stdout, version())
+		tell(stdout, version()+"\n")
 		return 0
 	}
 	// A supervisor must not read a mistake in an option before serve as success.
 	// With a different first word, this can be the script of a writer.
 	options, _ := cutText(args)
 	if len(options) > 0 && strings.HasPrefix(options[0], "-") && (at < 0 || !known(args[at])) && asksForServer(options) {
-		// This can still be a writer, and perhaps nobody reads its error stream.
-		written := make(chan struct{})
-		go func() {
-			defer close(written)
-			_, _ = fmt.Fprintf(stderr, "stiggle: unknown word %.64q before serve. Run 'stiggle -h' for usage.\n", args[0])
-		}()
-		select {
-		case <-written:
-		case <-time.After(patience):
-		}
+		// This can still be a writer.
+		tell(stderr, fmt.Sprintf("stiggle: unknown word %.64q before serve. Run 'stiggle -h' for usage.\n", args[0]))
 		return 1
 	}
 	return runClient(args, at, process{
@@ -78,6 +70,20 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		lookupEnv: os.LookupEnv, workDir: workDir, hostname: os.Hostname,
 		every: every.Dir(), now: time.Now,
 	})
+}
+
+// tell writes a last message. Perhaps nobody reads it, and the program must end
+// also then.
+func tell(out io.Writer, message string) {
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		_, _ = io.WriteString(out, message)
+	}()
+	select {
+	case <-written:
+	case <-time.After(patience):
+	}
 }
 
 // version is what Go recorded when it built the program: the release, or the
@@ -160,7 +166,7 @@ func takesValue(option string) bool {
 func runServe(args []string, stdout, stderr io.Writer) int {
 	workDir, err := os.Getwd()
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "stiggle: serve: cannot find the work directory: %v\n", err)
+		tell(stderr, fmt.Sprintf("stiggle: serve: cannot find the work directory: %v\n", err))
 		return 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -169,11 +175,11 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 
 	err = serve.Run(ctx, args, os.LookupEnv, workDir, stdout)
 	if errors.Is(err, settings.ErrHelp) {
-		_, _ = io.WriteString(stdout, serve.Usage)
+		tell(stdout, serve.Usage)
 		return 0
 	}
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "stiggle: serve: %v\n", err)
+		tell(stderr, fmt.Sprintf("stiggle: serve: %v\n", err))
 		return 1
 	}
 	return 0

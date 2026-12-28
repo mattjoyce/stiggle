@@ -137,13 +137,13 @@ func (r *run) step() {
 		events, _, err = r.core.End(r.now, tab, source)
 	case n < 77:
 		what = fmt.Sprintf("remove %s %s", tab, register)
-		events, _, err = r.core.RemoveRegister(r.now, tab, register)
+		events, _, err = r.core.RemoveRegister(r.now, tab, register, 0)
 	case n < 79 && !r.keepLogs:
 		what = "clear " + tab
-		events, _, err = r.core.ClearLog(r.now, tab)
+		events, _, err = r.core.ClearLog(r.now, tab, 0)
 	case n < 82 && !r.keepLogs:
 		what = "remove " + tab
-		events, _, err = r.core.RemoveTab(r.now, tab)
+		events, _, err = r.core.RemoveTab(r.now, tab, 0)
 	default:
 		what = "tick"
 		events = r.core.Tick(r.now)

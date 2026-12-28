@@ -37,7 +37,7 @@ The program is not signed. If you download it with a browser, Windows can ask yo
 go install github.com/mattjoyce/stiggle@latest
 ```
 
-Each release has a `checksums.txt`. The programs can be built again from the tag with `release/build.sh` and compared.
+Each release has a `checksums.txt`. The programs can be built again with `release/build.sh <new directory> <tag>` and compared.
 
 ## Use
 

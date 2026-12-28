@@ -47,10 +47,13 @@ let shown = null; // The name of the tab.
 let waiting = false;
 let drawn = -DRAW_INTERVAL;
 let connected = false;
+let removed = null;
 
 const feed = follow(() => {
   if (feed.live && !connected) checkProgram();
-  if (!feed.live && connected) removal.disconnected();
+  if (!feed.live && connected) removal.invalidate(null);
+  if (feed.live && connected && feed.state.removed !== removed) removal.invalidate(feed.state.removed.at(-1));
+  removed = feed.state.removed;
   connected = feed.live;
   schedule();
 });

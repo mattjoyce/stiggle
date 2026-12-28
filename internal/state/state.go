@@ -53,7 +53,10 @@ type Core struct {
 }
 
 type tab struct {
-	name      string
+	name string
+	// born is the Seq of the first event of the tab, or the first Seq of this
+	// server for a tab that was stored.
+	born      uint64
 	order     uint64
 	registers map[string]*register
 	sources   map[string]*source
@@ -80,6 +83,16 @@ type source struct {
 type throttle struct {
 	next    time.Time
 	pending bool
+}
+
+// StartAt sets the Seq before the first event. A server that starts again uses
+// a higher number than all events of the last one, so that nobody can take an
+// old Seq for a new one. Call it before all other methods.
+func (c *Core) StartAt(seq uint64) {
+	c.seq = seq
+	for _, t := range c.tabs {
+		t.born = seq
+	}
 }
 
 // New makes a state with the tabs that an earlier server stored, or with none.
@@ -241,7 +254,11 @@ func (c *Core) End(now time.Time, tabName, sourceName string) ([]Event, []string
 }
 
 // RemoveRegister removes a register. If it does not exist, there is a warning.
-func (c *Core) RemoveRegister(now time.Time, tabName, registerName string) ([]Event, []string, error) {
+//
+// For this and the other removals, seen is the Seq of the state that the user
+// saw, or 0. If the tab was made after it, the user did not see this tab, but
+// perhaps an earlier one with the same name. Then the error has Replaced set.
+func (c *Core) RemoveRegister(now time.Time, tabName, registerName string, seen uint64) ([]Event, []string, error) {
 	var fix correction
 	tabName, err := fix.apply(name.Tab, tabName)
 	if err != nil {
@@ -249,6 +266,9 @@ func (c *Core) RemoveRegister(now time.Time, tabName, registerName string) ([]Ev
 	}
 	registerName, err = fix.apply(name.Register, registerName)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := c.checkSeen(tabName, seen); err != nil {
 		return nil, nil, err
 	}
 	c.runDue(now)
@@ -267,10 +287,13 @@ func (c *Core) RemoveRegister(now time.Time, tabName, registerName string) ([]Ev
 
 // ClearLog removes all log lines of a tab. The count of discarded lines in the
 // current second stays, and its line is added when that second ends.
-func (c *Core) ClearLog(now time.Time, tabName string) ([]Event, []string, error) {
+func (c *Core) ClearLog(now time.Time, tabName string, seen uint64) ([]Event, []string, error) {
 	var fix correction
 	tabName, err := fix.apply(name.Tab, tabName)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := c.checkSeen(tabName, seen); err != nil {
 		return nil, nil, err
 	}
 	c.runDue(now)
@@ -284,10 +307,13 @@ func (c *Core) ClearLog(now time.Time, tabName string) ([]Event, []string, error
 }
 
 // RemoveTab removes a tab with all its contents and all its pending work.
-func (c *Core) RemoveTab(now time.Time, tabName string) ([]Event, []string, error) {
+func (c *Core) RemoveTab(now time.Time, tabName string, seen uint64) ([]Event, []string, error) {
 	var fix correction
 	tabName, err := fix.apply(name.Tab, tabName)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := c.checkSeen(tabName, seen); err != nil {
 		return nil, nil, err
 	}
 	c.runDue(now)
@@ -298,6 +324,14 @@ func (c *Core) RemoveTab(now time.Time, tabName string) ([]Event, []string, erro
 		c.emit(Event{Kind: KindTabRemoved, Tab: tabName})
 	}
 	return c.takeEvents(), fix.result(), nil
+}
+
+func (c *Core) checkSeen(tabName string, seen uint64) error {
+	if t := c.tabs[tabName]; t == nil || seen == 0 || seen >= t.born {
+		return nil
+	}
+	return &RejectedError{Replaced: true, Reason: fmt.Sprintf(
+		"Tab %q was made after the state that you saw, and nothing was removed; get the state again and look at the tab.", tabName)}
 }
 
 // NextDue says when to call Tick. It is false if nothing is pending. After a
@@ -371,7 +405,7 @@ func (c *Core) room(tabName, registerName, sourceName string) error {
 func (c *Core) openTab(tabName string) *tab {
 	t := c.tabs[tabName]
 	if t == nil {
-		t = &tab{name: tabName, registers: map[string]*register{}, sources: map[string]*source{}}
+		t = &tab{name: tabName, born: c.seq + 1, registers: map[string]*register{}, sources: map[string]*source{}}
 		c.tabs[tabName] = t
 	}
 	return t

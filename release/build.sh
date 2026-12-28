@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Makes the files of a release: release/build.sh <new directory>
+# Makes the files of a release: release/build.sh <new directory> <tag>
+#
+# It builds the files of the tag, and not those of the work directory. A commit
+# can have more tags, and Go would then select the version. Thus it uses a copy
+# that has only this tag.
 #
 # The programs depend only on the commit, its tag and the Go version in go.mod,
 # so anybody can build them again and compare them with a release.
@@ -8,6 +12,13 @@ cd "$(dirname "$0")/.."
 out=${1:?give a directory that does not exist}
 mkdir "$out"
 out=$(cd "$out" && pwd)
+tag=${2:?give a tag, for example v0.4.0}
+source=$(mktemp -d)
+trap 'rm -rf "$source"' EXIT
+git init -q "$source"
+git -C "$source" fetch -q --no-tags "$PWD" "refs/tags/$tag:refs/tags/$tag"
+git -C "$source" checkout -q "refs/tags/$tag"
+cd "$source"
 export CGO_ENABLED=0 GOFLAGS=-mod=readonly
 GOTOOLCHAIN=go$(awk '$1 == "go" { print $2 }' go.mod)
 export GOTOOLCHAIN

@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -373,4 +374,34 @@ func TestIgnoredFieldNamesThePermittedFields(t *testing.T) {
 	f := startAPI(t)
 	wantWarning(t, f.accepted(t, http.MethodPut, itemPath, `{"type":"counter","value":42,"source":"worker"}`), `"value"`, "set, inc")
 	wantWarning(t, f.accepted(t, http.MethodPost, "/api/tabs/example/log", `{"text":"x","Source":"w"}`), `"Source"`, "text, level, source")
+}
+
+// A question on a page can be old: a writer removed the tab and made it again.
+func TestDeleteOfATabThatWasNotSeen(t *testing.T) {
+	t.Parallel()
+	f := startAPI(t)
+	const tab = "/api/tabs/t"
+	fill := func() uint64 {
+		f.accepted(t, http.MethodPut, tab+"/reg/r", `{"type": "counter", "set": 1, "source": "s"}`)
+		f.accepted(t, http.MethodPost, tab+"/log", `{"text": "x", "source": "s"}`)
+		return f.hub.Snapshot().Seq
+	}
+	seen := fill()
+	f.accepted(t, http.MethodDelete, tab, "")
+	now := fill()
+	for _, path := range []string{tab + "/reg/r", tab + "/log", tab} {
+		got, _, _ := f.send(t, http.MethodDelete, fmt.Sprintf("%s?seq=%d", path, seen), "", http.StatusConflict)
+		if !strings.Contains(got.Error, "made after") {
+			t.Errorf("%s: error %q", path, got.Error)
+		}
+		f.send(t, http.MethodDelete, path+"?seq=x", "", http.StatusBadRequest)
+	}
+	if got := f.hub.Snapshot(); got.Seq != now || len(got.Tabs[0].Registers) != 1 || len(got.Tabs[0].Log) != 1 {
+		t.Fatalf("a refused removal changed something: %+v", got)
+	}
+	for _, path := range []string{tab + "/reg/r", tab + "/log", tab} {
+		if warnings := f.accepted(t, http.MethodDelete, fmt.Sprintf("%s?seq=%d", path, now), ""); len(warnings) != 0 {
+			t.Errorf("%s: warnings %q", path, warnings)
+		}
+	}
 }

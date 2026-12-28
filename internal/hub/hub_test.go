@@ -56,10 +56,11 @@ func TestNewestValueArrivesWithoutInput(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := New(time.Minute)
 		defer h.Close()
+		first := h.Snapshot().Seq
 		put(t, h, "r", 1)
 		sub := subscribe(t, h)
-		if sub.Seq() != 2 {
-			t.Errorf("Seq = %d, want 2", sub.Seq())
+		if sub.Seq() != first+2 {
+			t.Errorf("Seq = %d, want %d", sub.Seq(), first+2)
 		}
 		put(t, h, "r", 2)
 		put(t, h, "r", 3)
@@ -72,7 +73,7 @@ func TestNewestValueArrivesWithoutInput(t *testing.T) {
 		synctest.Wait()
 		events, _ := buffered(sub)
 		// The time of the source did not change, so it has no event.
-		if len(events) != 1 || events[0].Seq != 3 || events[0].Register.Value != (state.Counter{Value: 3}) {
+		if len(events) != 1 || events[0].Seq != first+3 || events[0].Register.Value != (state.Counter{Value: 3}) {
 			t.Errorf("events = %+v, want the value 3", events)
 		}
 	})
@@ -113,7 +114,7 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 		received := 0
 		for range subscriberBuffer / 2 { // Two events each time.
 			put(t, h, "r", 1)
-			if _, err := h.RemoveRegister("t", "r"); err != nil {
+			if _, err := h.RemoveRegister("t", "r", 0); err != nil {
 				t.Fatal(err)
 			}
 			events, open := buffered(fast)
@@ -187,8 +188,8 @@ func TestEachMethodReachesTheState(t *testing.T) {
 	for _, change := range []func() ([]string, error){
 		func() ([]string, error) { return h.Log("t", state.LogInput{Source: "s"}) },
 		func() ([]string, error) { return h.End("t", "s") },
-		func() ([]string, error) { return h.RemoveRegister("t", "r") },
-		func() ([]string, error) { return h.ClearLog("t") },
+		func() ([]string, error) { return h.RemoveRegister("t", "r", 0) },
+		func() ([]string, error) { return h.ClearLog("t", 0) },
 	} {
 		if warnings, err := change(); err != nil || warnings == nil || len(warnings) != 0 {
 			t.Errorf("warnings = %#v, err = %v", warnings, err)
@@ -201,11 +202,11 @@ func TestEachMethodReachesTheState(t *testing.T) {
 	if !tab.Sources[0].Ended || len(tab.Registers) != 0 || len(tab.Log) != 0 {
 		t.Errorf("tab = %+v", tab)
 	}
-	if _, err := h.RemoveTab("t"); err != nil || len(h.TabNames()) != 0 {
+	if _, err := h.RemoveTab("t", 0); err != nil || len(h.TabNames()) != 0 {
 		t.Errorf("RemoveTab: %v", err)
 	}
 	var rejected *state.RejectedError
-	if _, err := h.RemoveTab(""); !errors.As(err, &rejected) {
+	if _, err := h.RemoveTab("", 0); !errors.As(err, &rejected) {
 		t.Errorf("error = %v, want a RejectedError", err)
 	}
 	if events, open := buffered(sub); !open || len(events) < 6 {
@@ -229,7 +230,7 @@ func TestConcurrentUse(t *testing.T) {
 						return
 					}
 					if w == 0 && i%50 == 0 {
-						_, _ = h.RemoveTab("t")
+						_, _ = h.RemoveTab("t", 0)
 					}
 					time.Sleep(time.Duration(w+1) * 10 * time.Millisecond)
 				}
@@ -260,4 +261,23 @@ func TestConcurrentUse(t *testing.T) {
 			t.Error("no subscriber received an event")
 		}
 	})
+}
+
+// A page can keep a Seq from before the server started again.
+func TestRemovalAfterARestart(t *testing.T) {
+	t.Parallel()
+	before := New(time.Minute)
+	defer before.Close()
+	put(t, before, "r", 1)
+	old := before.Snapshot()
+	time.Sleep(time.Millisecond) // A real start takes longer. The clock of Windows is not finer.
+	after := New(time.Minute, old.Tabs...)
+	defer after.Close()
+	var rejected *state.RejectedError
+	if _, err := after.RemoveTab("t", old.Seq); !errors.As(err, &rejected) || !rejected.Replaced {
+		t.Errorf("removal with an old Seq = %v", err)
+	}
+	if _, err := after.RemoveTab("t", after.Snapshot().Seq); err != nil || len(after.TabNames()) != 0 {
+		t.Errorf("removal with the new Seq = %v", err)
+	}
 }

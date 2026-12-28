@@ -184,7 +184,7 @@ func TestReadEmpty(t *testing.T) {
 	if _, err := s.hub.Log("a", state.LogInput{Source: "s"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.hub.ClearLog("a"); err != nil {
+	if _, err := s.hub.ClearLog("a", 0); err != nil {
 		t.Fatal(err)
 	}
 	_, body = s.get(t, "/api/state")
@@ -251,23 +251,24 @@ func TestReadEncodeErrorLeavesNoHalfReply(t *testing.T) {
 func TestStreamEvents(t *testing.T) {
 	t.Parallel()
 	s := newReadServer(t, streamDefaults, nil)
+	first := int(s.hub.Snapshot().Seq)
 	response, stream := s.open(t)
 	readHeaders(t, response, http.StatusOK, "text/event-stream")
 	readPut(t, s.hub, "t", "r", state.SetText{Value: "<i>\r\n\u2028"})
 	if _, err := s.hub.Log("t", state.LogInput{Source: "s", Text: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.hub.ClearLog("t"); err != nil {
+	if _, err := s.hub.ClearLog("t", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.hub.RemoveRegister("t", "r"); err != nil {
+	if _, err := s.hub.RemoveRegister("t", "r", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.hub.RemoveTab("t"); err != nil {
+	if _, err := s.hub.RemoveTab("t", 0); err != nil {
 		t.Fatal(err)
 	}
 	var kinds []any
-	for seq := 1; len(kinds) == 0 || kinds[len(kinds)-1] != "tab_removed"; seq++ {
+	for seq := first + 1; len(kinds) == 0 || kinds[len(kinds)-1] != "tab_removed"; seq++ {
 		event := readEvent(t, stream)
 		if readNumber(event, "seq") != seq || event["tab"] != "t" {
 			t.Fatalf("event %d = %v", seq, event)
@@ -372,11 +373,11 @@ func TestStreamThenStateMissesNothing(t *testing.T) {
 				case i%10 == 3:
 					_, err = s.hub.Log(tab, state.LogInput{Source: source, Text: fmt.Sprint(i)})
 				case i%17 == 5:
-					_, err = s.hub.RemoveRegister(tab, "r1")
+					_, err = s.hub.RemoveRegister(tab, "r1", 0)
 				case w == 0 && i == 25:
-					_, err = s.hub.ClearLog(tab)
+					_, err = s.hub.ClearLog(tab, 0)
 				case w == 1 && i == 45:
-					_, err = s.hub.RemoveTab(tab)
+					_, err = s.hub.RemoveTab(tab, 0)
 				}
 				if err != nil {
 					t.Error(err)

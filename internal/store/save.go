@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"github.com/mattjoyce/stiggle/internal/state"
 )
@@ -48,16 +49,22 @@ func contentsOf(tab state.Tab) contents {
 }
 
 // Save makes the file contain these tabs, in one transaction. After an error
-// the next call writes all that is missing.
+// it is not certain what the file contains: a commit can fail and be complete.
+// Thus the next call starts again with a new connection.
 func (s *Store) Save(ctx context.Context, tabs []state.Tab) error {
+	if s.saved == nil {
+		if _, err := s.connect(ctx, false); err != nil {
+			return explain(s.path, err)
+		}
+	}
 	if err := s.save(ctx, tabs); err != nil {
-		return explain(s.path, err)
+		return explain(s.path, errors.Join(err, s.Close()))
 	}
 	return nil
 }
 
 func (s *Store) save(ctx context.Context, tabs []state.Tab) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -69,7 +76,7 @@ func (s *Store) save(ctx context.Context, tabs []state.Tab) error {
 		next[tab.Name] = now
 		old, exists := s.saved[tab.Name]
 		if !exists {
-			w.do("INSERT OR REPLACE INTO tabs (name) VALUES (?)", tab.Name)
+			w.do("INSERT INTO tabs (name) VALUES (?)", tab.Name)
 		}
 		w.registers(tab, old, now)
 		w.sources(tab.Name, old, now)
@@ -93,8 +100,7 @@ func (s *Store) save(ctx context.Context, tabs []state.Tab) error {
 	return nil
 }
 
-// writer does statements until the first error. A statement can be done two
-// times: it is not always certain that a commit with an error did nothing.
+// writer does statements until the first error.
 type writer struct {
 	ctx context.Context
 	tx  *sql.Tx
@@ -155,7 +161,7 @@ func (w *writer) log(tab state.Tab, old, now contents) {
 	}
 	for _, line := range tab.Log {
 		if line.ID > old.lastLine {
-			w.do("INSERT OR REPLACE INTO log (tab, id, time, source, level, text) VALUES (?, ?, ?, ?, ?, ?)",
+			w.do("INSERT INTO log (tab, id, time, source, level, text) VALUES (?, ?, ?, ?, ?, ?)",
 				tab.Name, line.ID, line.Time.UnixMilli(), line.Source, line.Level, line.Text)
 		}
 	}

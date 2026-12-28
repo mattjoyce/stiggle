@@ -11,14 +11,12 @@ jobs:
   checks:
     uses: ./.github/workflows/ci.yml
 
-  # Only this job can write. It runs on its own machine and uses only fixed
-  # versions: two actions by commit, Go from go.mod, and modules from go.sum.
-  # Some tools of the checks are not fixed, so they must not run here.
-  publish:
+  # This job runs on its own machine and uses only fixed versions: actions by
+  # commit, Go from go.mod, and modules from go.sum. Some tools of the checks are
+  # not fixed, so they must not run here.
+  build:
     needs: checks
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -29,33 +27,34 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: release/build.sh dist
+      - run: release/build.sh dist "$GITHUB_REF_NAME"
       - name: Check that the program knows its version
         run: test "$(dist/stiggle-linux-amd64/stiggle version)" = "$GITHUB_REF_NAME"
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # A tag with a hyphen, such as v0.4.0-rc.1, is a test of the release.
-          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag "$kind" --generate-notes \
-            dist/*.tar.gz dist/*.zip dist/checksums.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          if-no-files-found: error
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
 
-  # The steps of README.md, on machines that never had Stiggle.
+  # The steps of README.md, on machines that never had Stiggle. They come before
+  # the release, so that nobody gets a program that does not start.
   try-linux:
-    needs: publish
+    needs: build
     strategy:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    env:
-      RELEASE: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
       - name: Install
         run: |
           case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
-          curl -fsSLO "$RELEASE/stiggle-linux-$arch.tar.gz"
-          curl -fsSL "$RELEASE/checksums.txt" | sha256sum --check --ignore-missing
+          sha256sum --check checksums.txt
           mkdir -p ~/.local/bin
           tar -xzf "stiggle-linux-$arch.tar.gz" -C ~/.local/bin ./stiggle
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -72,18 +71,21 @@ jobs:
           kill $server; wait $server
 
   try-windows:
-    needs: publish
+    needs: build
     runs-on: windows-2025
-    env:
-      RELEASE: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}
     defaults:
       run:
         shell: powershell
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
       - name: Install
         run: |
-          Invoke-WebRequest "$env:RELEASE/stiggle-windows-amd64.zip" -OutFile stiggle.zip -UseBasicParsing
-          Expand-Archive stiggle.zip stiggle
+          $ErrorActionPreference = 'Stop'
+          $sum = (Get-FileHash stiggle-windows-amd64.zip -Algorithm SHA256).Hash.ToLower()
+          if (-not (Select-String -Path checksums.txt -SimpleMatch "$sum  stiggle-windows-amd64.zip" -Quiet)) { throw 'the checksum is not correct' }
+          Expand-Archive stiggle-windows-amd64.zip stiggle
           "$PWD\stiggle" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
       - name: Send, kill, start and read
         run: |
@@ -106,3 +108,30 @@ jobs:
           $state = Invoke-RestMethod http://localhost:8470/api/state
           if ($state.tabs[0].registers[0].value.value -ne 40) { throw 'the data is lost' }
           Stop-Process $server -Force
+
+  # Only this job can write. It publishes the files that the other jobs tried.
+  publish:
+    needs: [try-linux, try-windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check checksums.txt
+          # A tag with a hyphen, such as v0.4.0-rc.1, is a test of the release.
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag "$kind" --generate-notes ./*.tar.gz ./*.zip checksums.txt
+      - name: Check the addresses of the files
+        run: |
+          mkdir published && cd published
+          for file in ../*.tar.gz ../*.zip ../checksums.txt; do
+            curl -fsSLO --retry 5 --retry-all-errors "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$(basename "$file")"
+          done
+          sha256sum --check checksums.txt

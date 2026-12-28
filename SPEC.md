@@ -179,6 +179,7 @@ Optional fields in a register update: `source`, `size` (refer to section 10.4).
 5. The reply to a rejected update has code 400 and the body `{"ok": false, "error": "...", "example": "..."}`. The example shows a correct request.
 6. The maximum length of a request body is 64 KiB. The server rejects a longer body.
 7. The removal of an item that does not exist is accepted and the reply contains a warning.
+8. A removal can have the parameter `seq`, for example `DELETE /api/tabs/anam.ingest?seq=1042`. It is the `seq` of the state that the user saw. If the tab was made after that state, the server removes nothing. The code is 409 and the body is the same as in rule 5. The page always sends `seq`.
 
 ### 8.3 State
 
@@ -228,7 +229,7 @@ Tabs and sources are in the sequence of their names. Registers are in the sequen
 
 ### 8.4 Stream
 
-1. Each event has a sequence number `seq`. The number increases by 1 for each event.
+1. Each event has a sequence number `seq`. The number increases by 1 for each event. When the server starts, the number is higher than all numbers before.
 2. Event kinds: `register`, `register_removed`, `log`, `log_cleared`, `source`, `tab_removed`.
 3. A `register` event contains the full register object. A `log` event contains the full log line. Each event contains the tab name.
 4. If the page finds a missing sequence number, or connects again, it gets the full state again.
@@ -460,9 +461,9 @@ Storage:
 6. The SQLite driver must not need a C compiler.
 7. Only the storage part of the server uses the database. The API and the page do not depend on it.
 8. Samples are not stored.
-9. If the server cannot read and write the database when it starts, it does not start. The error gives the path and tells the user what to do. The server does not change a file that is not a Stiggle database.
+9. If the server cannot read and write the database when it starts, it does not start. The error gives the path and tells the user what to do. The server does not change the data of a file that is not a Stiggle database. SQLite can put an empty `-wal` file and a `-shm` file beside it.
 10. If a write fails later, the server continues and accepts updates. It writes a message and tries again each 2 seconds. The next write that operates stores all that is missing. The server repeats the same message each 10 minutes.
-11. While a server operates, no other program can open its database.
+11. While a server operates, no other program can open its database. After a write that failed, the database is free until the next try. If another server used it in that time, the first server does not write to it again. It continues to accept updates and its message tells the user what to do.
 12. A server that is killed, or that loses its power, loses the changes of approximately the last 2 seconds.
 13. When the server stops, it waits a maximum of 3 seconds for the last write. If that write fails, the exit code is 1.
 
@@ -635,12 +636,14 @@ Contents: section 11.
 | 57 | Can the sum of a counter depend on the sequence of its `inc` commands? | Only with fractions, or if a value on the way is above 2^53. The difference is in the last digits. The server uses the same type of number, so the limit is not new. |
 
 | 58 | What occurs when the database cannot be used at the start? | The server does not start. A server that starts empty looks correct, and the user finds the loss much later. The writers are not affected, because the client always ends with exit code 0. |
-| 59 | How does the server know what to store? | It compares the state with what the file contains and writes the difference. Thus a write that failed needs no special procedure. |
+| 59 | How does the server know what to store? | It compares the state with what the file contains and writes the difference. After a fault it is not certain what the file contains, because a commit can fail and be complete. Thus the server opens the file again, locks it and reads it before the next write. It writes only if the file still has the token that this server put in it at its start (decision 67). |
 | 60 | Can two servers use one database? | No. Each one would remove the data of the other. The file is locked until the server stops, also when a server is killed. |
 | 61 | Which SQLite driver? | `modernc.org/sqlite`, first v1.64.0. The standard library has no database. It adds approximately 4.1 MB to a program of 9 MB, and 9 indirect modules. Matt agreed on 2026-12-28. |
 | 62 | What does a stop lose? | Only the samples, and the line with the number of discarded log lines if that second has not ended. |
-| 63 | How is a release made? | A tag such as `v0.4.0` starts it. First the usual checks run. Then a separate machine builds the programs and publishes them. It uses only fixed versions: actions by commit, Go from `go.mod`, modules from `go.sum`. Then clean Linux and Windows machines do the steps of the README with the published files. A tag with a hyphen makes a test release. |
-| 64 | How can a user trust a program from a release? | `release/build.sh` makes the same programs from the same tag, so anybody can compare them. The programs are not signed. |
+| 63 | How is a release made? | A tag such as `v0.4.0` starts it. First the usual checks run. Then a separate machine builds the programs. It uses only fixed versions: actions by commit, Go from `go.mod`, modules from `go.sum`. Then clean Linux and Windows machines install and try these files. Only after that, the last job publishes the same files. It is the only job that can write. A tag with a hyphen makes a test release. |
+| 64 | How can a user trust a program from a release? | `release/build.sh` makes the same programs from the same tag, so anybody can compare them. The archives can be different, because they contain times. The script gets the tag as an argument, because a commit can have more than one. The programs are not signed. |
 | 65 | Which version does a program show? | `stiggle version` shows what Go recorded at the build: the tag, or the commit for a program between releases. No file contains a version number that a person must change. |
+| 66 | Can a question about a removal become incorrect while it is open? | Yes: the tab can be removed and made again by a writer. The question closes when its tab is removed or the connection is lost. But the event can come too late, so the removal also tells the server which state the user saw (section 8.2 rule 8). `stiggle rm` does not send it, because it removes what has the name now. |
+| 67 | What if another server uses the database after a fault? | The first server must not mix its data with the data of the other one. Each server puts a new token in the file at its start. If the token is different after a fault, the server does not write any more. Its updates after that are only in memory, and are lost when it stops. Before, it removed the data of the other server and said that all was stored. |
 
-Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 65 are from 2026-12-28.
+Decisions 1 to 8 are from 2026-12-26. Decisions 9 to 35 are from 2026-12-27. Decisions 36 to 67 are from 2026-12-28.

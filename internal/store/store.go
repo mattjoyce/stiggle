@@ -3,16 +3,19 @@
 // the database.
 //
 // Save compares the tabs with what the file contains and writes only the
-// difference. Thus nothing must be recorded about a change or a failure: the
-// next Save writes all that is missing.
+// difference. Thus nothing must be recorded about a change. After a fault, the
+// next Save opens the file again and reads what it really contains.
 package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -50,11 +53,24 @@ CREATE TABLE log (
 ) STRICT, WITHOUT ROWID;
 `
 
-// Store is an open database file. One goroutine at a time uses it.
+// The table owner has one row: the token of the server that opened the file last.
+// It is not in the schema, because version 1 did not always have it.
+const claimFile = `
+CREATE TABLE IF NOT EXISTS owner (token TEXT NOT NULL) STRICT;
+DELETE FROM owner;
+INSERT INTO owner (token) VALUES (?);
+`
+
+// Store is a database file. One goroutine at a time uses it.
 type Store struct {
-	path  string
+	path string
+	// token is different for each Open. After a fault the lock was free for a
+	// moment. If the file has another token then, another server wrote to it.
+	token string
 	db    *sql.DB
-	saved map[string]contents // What the file contains.
+	conn  *sql.Conn // The lock belongs to it, so all work uses this one.
+	// saved is what the file contains. It is nil when that is not certain.
+	saved map[string]contents
 }
 
 // Open opens the file, or makes it, and gives the tabs that it contains. The
@@ -64,67 +80,132 @@ type Store struct {
 // It refuses a file that it cannot read and write, and it does not change a
 // file that is not from Stiggle.
 func Open(ctx context.Context, path string) (*Store, []state.Tab, error) {
-	db, err := sql.Open("sqlite", source(path))
+	s := &Store{path: path, token: rand.Text()}
+	tabs, err := s.connect(ctx, true)
 	if err != nil {
 		return nil, nil, explain(path, err)
 	}
-	// The lock belongs to the connection, so there is one and it stays open.
-	db.SetMaxOpenConns(1)
-	tabs, err := prepare(ctx, db)
-	if err != nil {
-		return nil, nil, errors.Join(explain(path, err), db.Close())
-	}
-	saved := make(map[string]contents, len(tabs))
-	for _, tab := range tabs {
-		saved[tab.Name] = contentsOf(tab)
-	}
-	return &Store{path: path, db: db, saved: saved}, tabs, nil
+	return s, tabs, nil
 }
 
 // Close releases the file.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	if s.db == nil {
+		return nil
+	}
+	err := errors.Join(s.conn.Close(), s.db.Close())
+	s.db, s.conn, s.saved = nil, nil, nil
+	return err
+}
+
+func (s *Store) connect(ctx context.Context, claim bool) ([]state.Tab, error) {
+	if err := check(ctx, s.path); err != nil {
+		return nil, err
+	}
+	// The lock is held until the connection closes. Each transaction is on the
+	// disk before it is complete: without this, a power failure can remove more
+	// than the last one.
+	db, err := sql.Open("sqlite", source(s.path, url.Values{
+		"_pragma": {"locking_mode(EXCLUSIVE)", "busy_timeout(1000)", "synchronous(FULL)", "journal_mode(WAL)"},
+	}))
+	if err != nil {
+		return nil, err
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	tabs, err := s.begin(ctx, conn, claim)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close(), db.Close())
+	}
+	s.db, s.conn = db, conn
+	s.saved = make(map[string]contents, len(tabs))
+	for _, tab := range tabs {
+		s.saved[tab.Name] = contentsOf(tab)
+	}
+	return tabs, nil
+}
 
 // source makes the URI of a file. A path can contain the characters ? # and %.
-// Each new connection gets the settings:
-//   - The lock is held until the connection closes.
-//   - Each transaction is on the disk before it is complete. Without this, a
-//     power failure can remove more than the last one.
-func source(path string) string {
+func source(path string, settings url.Values) string {
 	path = filepath.ToSlash(path)
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path // C:/directory/file
 	}
-	settings := url.Values{"_pragma": {"locking_mode(EXCLUSIVE)", "busy_timeout(1000)", "synchronous(FULL)"}}
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: settings.Encode()}).String()
 }
 
-// prepare makes the file ready for writes and reads its contents.
-func prepare(ctx context.Context, db *sql.DB) ([]state.Tab, error) {
-	if err := check(ctx, db); err != nil {
-		return nil, err
+// check refuses a file that is not ours before we open it for writes, because
+// that can already change it: SQLite then moves the contents of a -wal file that
+// was left into the file. A connection that only reads sees these contents and
+// changes neither. SQLite can leave an empty -wal and a -shm file, which contain
+// no data.
+func check(ctx context.Context, path string) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // SQLite makes it.
 	}
-	if _, err := db.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
-		return nil, err
+	if err != nil {
+		return err
 	}
-	tx, err := db.BeginTx(ctx, nil)
+	if !info.Mode().IsRegular() {
+		return errNotAFile // To open a pipe can take forever.
+	}
+	db, err := sql.Open("sqlite", source(path, url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(1000)"}}))
+	if err != nil {
+		return err
+	}
+	var id, version, tables int
+	err = db.QueryRowContext(ctx, `SELECT application_id, user_version, (SELECT count(*) FROM sqlite_schema)
+		FROM pragma_application_id, pragma_user_version`).Scan(&id, &version, &tables)
+	if err = errors.Join(err, db.Close()); err != nil {
+		return err
+	}
+	switch {
+	case id == 0 && version == 0 && tables == 0: // It is empty.
+		return nil
+	case id != applicationID:
+		return errNotOurs
+	case version > schemaVersion:
+		return errNewer
+	}
+	return nil
+}
+
+// begin makes the file ours and reads it, or, after a fault, makes sure that it
+// is still ours. claim says which.
+func (s *Store) begin(ctx context.Context, conn *sql.Conn, claim bool) ([]state.Tab, error) {
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }() // It does nothing after Commit.
-	fresh, err := empty(ctx, tx)
-	if err != nil {
+	var tables int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&tables); err != nil {
 		return nil, err
 	}
-	if fresh {
-		if _, err := tx.ExecContext(ctx, schema); err != nil {
+	if tables == 0 { // It is new, or somebody removed the file.
+		claim = true
+		marks := fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, schemaVersion)
+		if _, err := tx.ExecContext(ctx, marks+";"+schema); err != nil {
 			return nil, err
 		}
 	}
-	// For an existing file this changes nothing, but it shows a file that
-	// cannot be written now and not at the first update.
-	marks := fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", applicationID, schemaVersion)
-	if _, err := tx.ExecContext(ctx, marks); err != nil {
-		return nil, err
+	if claim {
+		// This also shows a file that cannot be written now, and not at the
+		// first update.
+		if _, err := tx.ExecContext(ctx, claimFile, s.token); err != nil {
+			return nil, err
+		}
+	} else {
+		var owned bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM owner WHERE token = ?)", s.token).Scan(&owned); err != nil {
+			return nil, err
+		}
+		if !owned {
+			return nil, errTaken
+		}
 	}
 	tabs, err := load(ctx, tx)
 	if err != nil {
@@ -134,49 +215,19 @@ func prepare(ctx context.Context, db *sql.DB) ([]state.Tab, error) {
 }
 
 var (
+	errNotAFile = errors.New("it is not a file; give the path of a file with --db")
+	errTaken    = errors.New("another Stiggle server used it while this one could not, so this one does not write to it; " +
+		"start this server again to continue with the data in the file, or give each server its own file with --db")
 	errNotOurs = errors.New("it is a database of a different program; give the path of another file with --db")
 	errNewer   = errors.New("it is from a newer version of Stiggle; use that version, or give the path of another file with --db")
 )
-
-// check only reads, so that the file of a different program does not change.
-func check(ctx context.Context, db *sql.DB) error {
-	var id, version int
-	if err := db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&id); err != nil {
-		return err
-	}
-	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	if id == applicationID {
-		if version > schemaVersion {
-			return errNewer
-		}
-		return nil
-	}
-	if fresh, err := empty(ctx, db); err != nil {
-		return err
-	} else if id != 0 || version != 0 || !fresh {
-		return errNotOurs
-	}
-	return nil
-}
-
-type rower interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-func empty(ctx context.Context, db rower) (bool, error) {
-	var tables int
-	err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&tables)
-	return tables == 0, err
-}
 
 // explain adds the path and what the user can do.
 func explain(path string, err error) error {
 	advice := "correct the file, or give the path of another file with --db"
 	var fault *sqlite.Error
 	switch {
-	case errors.Is(err, errNotOurs), errors.Is(err, errNewer):
+	case errors.Is(err, errNotOurs), errors.Is(err, errNewer), errors.Is(err, errTaken), errors.Is(err, errNotAFile):
 		return fmt.Errorf("cannot use the database %q: %w", path, err)
 	case errors.As(err, &fault):
 		switch fault.Code() & 0xff { // The other bits give details.
@@ -185,7 +236,7 @@ func explain(path string, err error) error {
 		case 8, 14: // SQLITE_READONLY, SQLITE_CANTOPEN
 			advice = "make sure that its directory exists and that you can write in it, or give the path of another file with --db"
 		case 10, 13: // SQLITE_IOERR, SQLITE_FULL
-			advice = "make sure that its disk is connected and has free space"
+			advice = "make sure that you can write the file, and that its disk is connected and has free space"
 		case 11, 26: // SQLITE_CORRUPT, SQLITE_NOTADB
 			advice = "it is damaged or it is not a database: move it away to start with an empty one, or give the path of another file with --db"
 		}

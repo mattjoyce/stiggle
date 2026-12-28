@@ -47,7 +47,11 @@ type Subscription struct {
 // New makes a Hub with the tabs that an earlier server stored, or with none.
 // The stale time is only reported to the page.
 func New(stale time.Duration, stored ...state.Tab) *Hub {
-	return &Hub{core: state.New(stale, stored...), subs: map[*Subscription]struct{}{}}
+	core := state.New(stale, stored...)
+	// There are less than a million events in a second, so this is more than
+	// the last number of an earlier server. JavaScript can also count this far.
+	core.StartAt(uint64(max(time.Now().UnixMicro(), 0)))
+	return &Hub{core: core, subs: map[*Subscription]struct{}{}}
 }
 
 // Put creates or updates a register.
@@ -71,24 +75,25 @@ func (h *Hub) End(tab, source string) ([]string, error) {
 	})
 }
 
-// RemoveRegister removes a register.
-func (h *Hub) RemoveRegister(tab, register string) ([]string, error) {
+// RemoveRegister removes a register. For the removals, seen is the Seq of the
+// state that the user saw, or 0. Refer to state.Core.RemoveRegister.
+func (h *Hub) RemoveRegister(tab, register string, seen uint64) ([]string, error) {
 	return h.change(func(now time.Time) ([]state.Event, []string, error) {
-		return h.core.RemoveRegister(now, tab, register)
+		return h.core.RemoveRegister(now, tab, register, seen)
 	})
 }
 
 // ClearLog removes all log lines of a tab.
-func (h *Hub) ClearLog(tab string) ([]string, error) {
+func (h *Hub) ClearLog(tab string, seen uint64) ([]string, error) {
 	return h.change(func(now time.Time) ([]state.Event, []string, error) {
-		return h.core.ClearLog(now, tab)
+		return h.core.ClearLog(now, tab, seen)
 	})
 }
 
 // RemoveTab removes a tab and its contents.
-func (h *Hub) RemoveTab(tab string) ([]string, error) {
+func (h *Hub) RemoveTab(tab string, seen uint64) ([]string, error) {
 	return h.change(func(now time.Time) ([]state.Event, []string, error) {
-		return h.core.RemoveTab(now, tab)
+		return h.core.RemoveTab(now, tab, seen)
 	})
 }
 

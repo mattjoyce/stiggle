@@ -3,7 +3,9 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -129,11 +131,11 @@ func TestFileFollowsTheState(t *testing.T) {
 				var err error
 				switch random.IntN(240) {
 				case 0:
-					_, _, err = core.RemoveTab(now, tab)
+					_, _, err = core.RemoveTab(now, tab, 0)
 				case 1:
-					_, _, err = core.ClearLog(now, tab)
+					_, _, err = core.ClearLog(now, tab, 0)
 				case 2, 3, 4, 5, 6, 7, 8, 9:
-					_, _, err = core.RemoveRegister(now, tab, pick("r", 6))
+					_, _, err = core.RemoveRegister(now, tab, pick("r", 6), 0)
 				case 10, 11, 12, 13, 14, 15, 16, 17, 18, 19:
 					_, _, err = core.End(now, tab, source)
 				case 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39:
@@ -191,23 +193,20 @@ func TestSaveAfterAFault(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := core.RemoveTab(start.Add(time.Hour), "b.c"); err != nil {
+	if _, _, err := core.RemoveTab(start.Add(time.Hour), "b.c", 0); err != nil {
 		t.Fatal(err)
 	}
 	after := core.Snapshot(start).Tabs
-	limit := func(pages int) {
-		if _, err := s.db.ExecContext(t.Context(), fmt.Sprintf("PRAGMA max_page_count = %d", pages)); err != nil {
+	limit := func(pages int) { // It is for this connection only.
+		if _, err := s.conn.ExecContext(t.Context(), fmt.Sprintf("PRAGMA max_page_count = %d", pages)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	limit(20)
-	for range 2 {
-		if err := s.Save(t.Context(), after); err == nil || !strings.Contains(err.Error(), "free space") {
-			t.Fatalf("Save with no space = %v", err)
-		}
+	if err := s.Save(t.Context(), after); err == nil || !strings.Contains(err.Error(), "free space") {
+		t.Fatalf("Save with no space = %v", err)
 	}
-	limit(1 << 20)
-	save(t, s, after)
+	save(t, s, after) // It opens the file again, which removes the limit.
 	closeStore(t, s)
 	_, got := open(t, path)
 	if got, want := asJSON(t, got), asJSON(t, after); got != want {
@@ -228,13 +227,131 @@ func TestSaveAfterACancelledSave(t *testing.T) {
 	save(t, s, want)
 }
 
+// A commit can give an error and still be complete. A tab that is then removed
+// must not stay in the file.
+func TestSaveAfterACommitThatIsNotCertain(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "s.db")
+	s, _ := open(t, path)
+	real := s.conn
+	save(t, s, example(t))
+	// The next statement fails, and the Store does not know about the example.
+	s.saved = map[string]contents{}
+	if err := real.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(t.Context(), nil); err == nil {
+		t.Fatal("Save with a closed connection gave no error")
+	}
+	save(t, s, nil)
+	closeStore(t, s)
+	if _, tabs := open(t, path); len(tabs) != 0 {
+		t.Errorf("the file has %d tabs, the state has none", len(tabs))
+	}
+}
+
+// After a fault, a different server can get the file. The first one must not
+// write to it again, also not after the other one stopped.
+func TestSaveWhenAnotherServerHasTheFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "s.db")
+	first, _ := open(t, path)
+	if err := first.conn.Raw(func(any) error { return driver.ErrBadConn }); !errors.Is(err, driver.ErrBadConn) {
+		t.Fatal(err)
+	}
+	second, _ := open(t, path)
+	for range 2 {
+		if err := first.Save(t.Context(), nil); err == nil {
+			t.Fatal("two servers wrote to one file")
+		}
+	}
+	want := example(t)
+	save(t, second, want)
+	closeStore(t, second)
+	if err := first.Save(t.Context(), nil); !errors.Is(err, errTaken) {
+		t.Fatalf("Save after another server had the file = %v", err)
+	}
+	closeStore(t, first)
+	if _, got := open(t, path); asJSON(t, got) != asJSON(t, want) {
+		t.Errorf("got %s", asJSON(t, got))
+	}
+}
+
+// A different program was killed and left a -wal file. SQLite would move its
+// contents into the file, only because we opened it.
+func TestFileOfAKilledProgramDoesNotChange(t *testing.T) {
+	t.Parallel()
+	for name, statements := range map[string]string{
+		"the file says so":           "PRAGMA application_id = 7; PRAGMA wal_checkpoint; CREATE TABLE theirs (x)",
+		"only the -wal file says so": "PRAGMA wal_checkpoint; PRAGMA application_id = 7; CREATE TABLE theirs (x)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "a.db")
+			s, _ := open(t, path)
+			if _, err := s.conn.ExecContext(t.Context(), statements); err != nil {
+				t.Fatal(err)
+			}
+			copied := kill(t, path, "", "-wal")
+			read := func() (raw []byte) {
+				for _, end := range []string{"", "-wal"} {
+					part, err := os.ReadFile(copied + end)
+					if err != nil {
+						t.Fatal(err)
+					}
+					raw = append(raw, part...)
+				}
+				return raw
+			}
+			before := read()
+			if _, _, err := Open(t.Context(), copied); !errors.Is(err, errNotOurs) {
+				t.Fatalf("Open = %v", err)
+			}
+			if !bytes.Equal(before, read()) {
+				t.Error("the files of a different program were changed")
+			}
+		})
+	}
+}
+
+// kill copies the files of a Store that is open, which is what a kill leaves.
+func kill(t *testing.T, path string, ends ...string) (copied string) {
+	t.Helper()
+	copied = filepath.Join(t.TempDir(), "copy.db")
+	for _, end := range ends {
+		raw, err := os.ReadFile(path + end)
+		if err != nil {
+			t.Skipf("this system does not read a locked file: %v", err)
+		}
+		if err := os.WriteFile(copied+end, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return copied
+}
+
+// All that was saved is there after a kill, also when only the -wal file says
+// that the file is ours. Without its -wal file, a new file is empty.
+func TestFileAfterAKill(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "s.db")
+	s, _ := open(t, path)
+	save(t, s, example(t))
+	if _, got := open(t, kill(t, path, "", "-wal")); asJSON(t, got) != asJSON(t, example(t)) {
+		t.Errorf("got %s", asJSON(t, got))
+	}
+	if _, got := open(t, kill(t, path, "")); len(got) != 0 {
+		t.Errorf("got %s", asJSON(t, got))
+	}
+}
+
 func TestRefusedFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	file := func(name, statements string) string {
 		path := filepath.Join(dir, name)
 		s, _ := open(t, path)
-		if _, err := s.db.ExecContext(t.Context(), statements); err != nil {
+		if _, err := s.conn.ExecContext(t.Context(), statements); err != nil {
 			t.Fatal(err)
 		}
 		closeStore(t, s)
@@ -249,7 +366,7 @@ func TestRefusedFiles(t *testing.T) {
 	for _, tc := range []struct{ path, want string }{
 		{text, "not a database"},
 		{used, "a different program uses it"},
-		{dir, "write in it"},
+		{dir, "not a file"},
 		{filepath.Join(dir, "missing", "s.db"), "directory exists"},
 		{file("other.db", "PRAGMA application_id = 0"), "different program"},
 		{file("other-id.db", "PRAGMA application_id = 7"), "different program"},

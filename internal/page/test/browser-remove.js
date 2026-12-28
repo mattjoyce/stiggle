@@ -87,6 +87,56 @@ try {
   await until('the log of the question is empty', () => page.evaluate(`document.querySelectorAll('#Log .line').length === 0 && location.hash === '#g.one'`));
   console.log('ok   a question keeps its target when the address changes');
 
+  // The tab is removed and made again while the question is open, and the page
+  // does not draw between the two.
+  await fill('twin');
+  await page.evaluate(`location.hash = '#twin'`);
+  for (const [button, other] of [['.remove-tab', false], ['.remove-log', false], ['.remove-tab', true]]) {
+    await until('the tab', () => page.evaluate(`document.querySelectorAll('.cell').length === 2 && !document.querySelector('.remove-log').disabled && location.hash === '#twin'`));
+    await click(button);
+    await until('the question', () => page.evaluate(open));
+    if (other) await send('PUT', 'another/reg/x', { type: 'counter', set: 1 });
+    await send('DELETE', other ? 'another' : 'twin');
+    if (!other) await fill('twin');
+    if (other) await new Promise((resolve) => setTimeout(resolve, 500));
+    else await until('no question', () => page.evaluate(`!${open}`));
+  }
+  assert.equal(await page.evaluate(open), true, 'the removal of another tab does not close the question');
+  await page.evaluate(`[...document.querySelectorAll('wa-dialog wa-button')].find((b) => b.textContent === 'Cancel').click()`);
+  await until('no question', () => page.evaluate(`!${open}`));
+  await send('DELETE', 'twin');
+  await page.evaluate(`location.hash = '#g.one'`);
+  await until('tab g.one', () => page.evaluate(`document.querySelector('.remove-tab wa-icon').label === 'Remove tab g.one'`));
+  console.log('ok   a question closes when its tab is removed');
+
+  // The events come too late, so the page does not know that the tab is new.
+  await page.evaluate(`{
+    const real = ReadableStreamDefaultReader.prototype.read;
+    const wait = new Promise((resolve) => { window.release = resolve; });
+    ReadableStreamDefaultReader.prototype.read = async function read() { await wait; return real.call(this); };
+  }`);
+  await fill('late');
+  await page.evaluate(`location.hash = '#solo'`);
+  await until('tab solo', () => page.evaluate(`document.querySelector('.remove-tab wa-icon').label === 'Remove tab solo'`));
+  for (const button of ['.remove-tab', '.remove-log']) {
+    await click(button);
+    await until('the question', () => page.evaluate(open));
+    await send('DELETE', 'solo');
+    await fill('solo');
+    await page.evaluate(yes);
+    await until('the refusal', () => page.evaluate(`document.querySelector('.remove-message').textContent.includes('this is a new one')`));
+    const { tabs } = await (await fetch(`${base}/api/state`)).json();
+    assert.deepEqual(tabs.filter((tab) => tab.name === 'solo').map((tab) => [tab.registers.length, tab.log.length]), [[2, 2]]);
+    await page.evaluate(`[...document.querySelectorAll('wa-dialog wa-button')].find((b) => b.textContent === 'Close').click()`);
+    await until('no question', () => page.evaluate(`!${open}`));
+  }
+  await page.evaluate('release()');
+  await send('DELETE', 'late');
+  await until('the events', () => page.evaluate(`!document.querySelector('#Strip').textContent.includes('late')`));
+  await page.evaluate(`location.hash = '#g.one'`);
+  await until('tab g.one', () => page.evaluate(`document.querySelector('.remove-tab wa-icon').label === 'Remove tab g.one'`));
+  console.log('ok   an old question does not remove a new tab');
+
   const strip = `[...document.querySelectorAll('#Strip a')].map((a) => a.textContent).join()`;
   for (const [want, group] of [['g,solo,two', true], ['solo', false]]) {
     await click('.remove-tab');

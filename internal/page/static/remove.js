@@ -27,11 +27,14 @@ export function createRemoval(tools) {
   document.body.append(dialog);
 
   let tab = null;
-  let ready = false; // false from the loss of the connection to the next drawing
+  let seq = 0; // Of the state that the user sees.
+  let ready = false; // false from invalidate to the next drawing
   let path = null; // What the dialog removes, or null if it only shows a fault.
+  let owner = null; // The name of the tab that path is in.
 
-  function ask(label, text, target) {
+  function ask(label, text, target, tabName = null) {
     path = target;
+    owner = tabName;
     dialog.label = label;
     setText(message, text);
     confirm.hidden = path === null;
@@ -43,6 +46,10 @@ export function createRemoval(tools) {
   async function remove(target) {
     try {
       const reply = await fetch(target, { method: 'DELETE', signal: AbortSignal.timeout(TIME) });
+      if (reply.status === 409) {
+        ask('Not removed', 'The tab was removed and made again, so this is a new one. Look at it before you remove it.', null);
+        return false;
+      }
       if (!reply.ok) throw new Error(`the server replied with code ${reply.status}`);
       return true;
     } catch (err) {
@@ -51,15 +58,19 @@ export function createRemoval(tools) {
     }
   }
 
+  // The server refuses the removal if the tab is newer than this state. The page
+  // cannot know that: the event can still be on its way.
+  const saw = () => `?seq=${seq}`;
+
   clear.button.addEventListener('click', () => {
     if (!ready) return;
     const lines = tab.log.length;
-    ask(`Remove the log of ${tab.name}?`, `This removes ${lines} ${lines === 1 ? 'line' : 'lines'}. You cannot undo it.`, `${address(tab.name)}/log`);
+    ask(`Remove the log of ${tab.name}?`, `This removes ${lines} ${lines === 1 ? 'line' : 'lines'}. You cannot undo it.`, `${address(tab.name)}/log${saw()}`, tab.name);
   });
   drop.button.addEventListener('click', () => {
     if (!ready) return;
     const count = tab.registers.length;
-    ask(`Remove tab ${tab.name}?`, `This removes ${count} ${count === 1 ? 'register' : 'registers'} and the log. You cannot undo it. A writer that continues makes the tab again.`, address(tab.name));
+    ask(`Remove tab ${tab.name}?`, `This removes ${count} ${count === 1 ? 'register' : 'registers'} and the log. You cannot undo it. A writer that continues makes the tab again.`, `${address(tab.name)}${saw()}`, tab.name);
   });
   confirm.addEventListener('click', async () => {
     if (path === null) return;
@@ -70,22 +81,25 @@ export function createRemoval(tools) {
   return {
     register(tabName, name) {
       if (!ready) return;
-      const target = `${address(tabName)}/reg/${encodeURIComponent(name)}`;
-      if (touch.matches) ask(`Remove ${name}?`, 'You cannot undo it. The next update makes it again.', target);
+      const target = `${address(tabName)}/reg/${encodeURIComponent(name)}${saw()}`;
+      if (touch.matches) ask(`Remove ${name}?`, 'You cannot undo it. The next update makes it again.', target, tabName);
       else remove(target);
     },
-    // After a connection is lost, the same name can be a new thing, so a question
-    // is no longer valid, and the values on the page are old. Call this at once: a
-    // drawing comes too late. A removal
-    // that is on its way continues, and tells its result.
-    disconnected() {
+    // After a tab is removed, or the connection is lost, the same name can be a
+    // new thing. Then a question is no longer valid, and the page shows old
+    // values. Call this at once: a drawing comes too late. The name is that of the
+    // removed tab, or null for all. A removal that is on its way continues, and
+    // tells its result.
+    invalidate(name) {
       ready = false;
       if (!dialog.open || path === null || confirm.disabled) return;
+      if (name !== null && name !== owner) return;
       path = null;
       dialog.open = false;
     },
     update(view) {
       tab = view.tab;
+      seq = view.state.seq;
       ready = view.live;
       const name = tab?.name ?? '';
       clear.show(tab !== null && view.live && tab.log.length > 0, `Remove the log of ${name}`);

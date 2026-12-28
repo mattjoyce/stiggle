@@ -25,6 +25,8 @@ const (
 // errors.As.
 type RejectedError struct {
 	Reason string
+	// Replaced is true for a removal of a tab that the user did not see.
+	Replaced bool
 }
 
 func (e *RejectedError) Error() string { return e.Reason }

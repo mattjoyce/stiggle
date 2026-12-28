@@ -57,6 +57,31 @@ func TestServeMistakes(t *testing.T) {
 	}
 }
 
+// Nobody reads the output. The program must still end.
+func TestOutputNotRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{{[]string{"serve", "extra"}, 1}, {[]string{"version"}, 0}, {[]string{"serve", "-h"}, 0}} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Parallel()
+			reader, writer := io.Pipe()
+			defer func() { _ = reader.Close() }()
+			code := make(chan int, 1)
+			go func() { code <- Run(tc.args, nil, writer, writer) }()
+			select {
+			case got := <-code:
+				if got != tc.want {
+					t.Errorf("code %d, want %d", got, tc.want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("the program did not end")
+			}
+		})
+	}
+}
+
 func checkRun(t *testing.T, args []string, wantCode int, wantStdout, wantStderr string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer

@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mattjoyce/stiggle/internal/hub"
+	"github.com/mattjoyce/stiggle/internal/state"
 )
 
 const (
@@ -55,14 +57,14 @@ func New(h *hub.Hub) http.Handler {
 		}
 		return h.End(r.PathValue("tab"), source)
 	}))
-	mux.HandleFunc("DELETE "+registerPath, writeEndpoint(func(r *http.Request, _ *writeBody) ([]string, error) {
-		return h.RemoveRegister(r.PathValue("tab"), r.PathValue("name"))
+	mux.HandleFunc("DELETE "+registerPath, removeEndpoint(func(r *http.Request, seen uint64) ([]string, error) {
+		return h.RemoveRegister(r.PathValue("tab"), r.PathValue("name"), seen)
 	}))
-	mux.HandleFunc("DELETE "+logPath, writeEndpoint(func(r *http.Request, _ *writeBody) ([]string, error) {
-		return h.ClearLog(r.PathValue("tab"))
+	mux.HandleFunc("DELETE "+logPath, removeEndpoint(func(r *http.Request, seen uint64) ([]string, error) {
+		return h.ClearLog(r.PathValue("tab"), seen)
 	}))
-	mux.HandleFunc("DELETE "+tabPath, writeEndpoint(func(r *http.Request, _ *writeBody) ([]string, error) {
-		return h.RemoveTab(r.PathValue("tab"))
+	mux.HandleFunc("DELETE "+tabPath, removeEndpoint(func(r *http.Request, seen uint64) ([]string, error) {
+		return h.RemoveTab(r.PathValue("tab"), seen)
 	}))
 	registerReads(mux, h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +131,20 @@ func allowedExample(mux *http.ServeMux, r *http.Request, allow string) string {
 	return writeExamples["PUT "+registerPath]
 }
 
+// removeEndpoint reads the optional parameter seq: the state that the user saw.
+func removeEndpoint(remove func(r *http.Request, seen uint64) ([]string, error)) http.HandlerFunc {
+	return writeEndpoint(func(r *http.Request, _ *writeBody) ([]string, error) {
+		var seen uint64
+		if text := r.URL.Query().Get("seq"); text != "" {
+			var err error
+			if seen, err = strconv.ParseUint(text, 10, 64); err != nil {
+				return nil, errors.New("the parameter \"seq\" could not be read; send the \"seq\" of the state that you saw, or omit it")
+			}
+		}
+		return remove(r, seen)
+	})
+}
+
 type writeAction func(*http.Request, *writeBody) ([]string, error)
 
 func writeEndpoint(action writeAction) http.HandlerFunc {
@@ -145,8 +161,12 @@ func writeEndpoint(action writeAction) http.HandlerFunc {
 		warnings, err := action(r, &body)
 		if err != nil {
 			status := http.StatusBadRequest
-			if errors.Is(err, hub.ErrClosed) {
+			var rejected *state.RejectedError
+			switch {
+			case errors.Is(err, hub.ErrClosed):
 				status = http.StatusServiceUnavailable
+			case errors.As(err, &rejected) && rejected.Replaced:
+				status = http.StatusConflict
 			}
 			// The action can return a decode error, *state.RejectedError or hub.ErrClosed.
 			rejectRequest(w, status, err.Error(), example)
