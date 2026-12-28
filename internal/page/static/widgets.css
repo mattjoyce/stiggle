@@ -286,7 +286,7 @@
     }
   }
 
-  @container (width >= 190px) and (height >= 300px) {
+  @container (width >= 190px) and (height >= 240px) {
     .card {
       --value-size: min(96px, 15cqw, 24cqh);
       --medium-value-size: min(60px, 10cqw, 20cqh);
