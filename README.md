@@ -4,7 +4,7 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status:** rungs R0 to R4 of the [ladder](#the-ladder) below are built. You can install Stiggle, send updates from scripts and see them live, and the data stays after a restart. Timers, countdowns, stale marks and widget sizes come next.
+> **Status:** rungs R0 to R4 of the [ladder](#the-ladder) below are built. The server and client also support timers and countdowns. The page displays them as text until the R5 widgets are built.
 
 ## Install
 
@@ -53,6 +53,8 @@ Send updates from the directory of your project:
 stiggle use pipeline.ingest                      # choose a tab for this directory
 stiggle progress files 40/200                    # a progress bar
 stiggle status state blocked "Need a decision"   # a coloured flag
+stiggle timer build start                       # start counting elapsed time
+stiggle countdown review 5m                     # set a deadline five minutes from server receipt
 stiggle log "Parsed batch 4"                     # a line in the tab's log
 stiggle end                                      # this writer is finished
 ```
@@ -69,8 +71,10 @@ done | stiggle pipe
 On another computer, set `STIGGLE_URL`, for example to `http://server-name:8470`. `stiggle -h` shows all commands.
 
 - **Tabs** hold one topic each. `pipeline.ingest` is tab `ingest` in group `pipeline`.
-- **Registers** are named values: progress, counter, status or text. Each one is a widget on the page.
+- **Registers** are named values. The types are progress, counter, status, timer, countdown and text.
 - **The log** holds events for a tab.
+
+Use `stiggle timer build stop` to hold the elapsed time, `start` to continue, or `reset` to set it to zero and stop. A countdown accepts a positive duration such as `1h30m`, an RFC 3339 deadline, or the next local clock time on the client such as `14:30`.
 
 ### The data and the settings
 

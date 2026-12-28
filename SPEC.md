@@ -75,11 +75,11 @@ The user only reads the page. The user does not send commands to agents through 
 
 1. A register has a name, a type, a value, a source, a sequence number and the time of its last update.
 2. The sequence number shows the order of creation. The server stores it. It does not change.
-3. An update replaces the full value. An optional field that is not in the update gets its default.
-4. An update with the same contents gives the same result each time. The exceptions are `counter` with `inc` and `countdown` with `seconds`.
+3. An update replaces the full value. A `counter` update with `inc` and a `timer` update can use the previous value. An optional field that is not in the update gets its default.
+4. The same update two times in sequence gives the same value. The exceptions are `counter` with `inc` and `countdown` with `seconds`.
 5. If an update has a different type from the existing register, the new type replaces the old type. The server puts a warning in the reply.
 6. If the type is not known, the server stores the register as type `text`. The value is the body of the update, written as text. The server puts a warning in the reply.
-7. The server sets all times. It does not use the clock of the writer.
+7. The server sets the time of an update. It uses its clock to count elapsed time and to calculate a deadline from a duration.
 
 ### 5.2 Types
 
@@ -88,8 +88,8 @@ The user only reads the page. The user does not send commands to agents through 
 | `progress` | `value` (necessary), `total` | `total`: 100 | The server limits `value` to the range 0 to `total`. |
 | `counter` | `set` or `inc` | `inc`: 1 | `inc` on a register that does not exist starts from 0. |
 | `status` | `state` (necessary), `text` | `text`: empty | Permitted states: `idle`, `running`, `ok`, `warn`, `error`, `blocked`. |
-| `timer` | `action` (necessary) | | `start` does nothing if the timer operates. `stop` holds the elapsed time. `reset` sets the elapsed time to zero and stops the timer. |
-| `countdown` | `deadline` or `seconds` | | `seconds` is counted from the time the server gets the update. |
+| `timer` | `action` (necessary) | | `start` continues the count from the elapsed time. `stop` holds the elapsed time. `reset` sets the elapsed time to zero and stops the timer. |
+| `countdown` | `deadline` or `seconds` (one is necessary) | | `deadline` is an RFC 3339 time. The server adds `seconds` to the time it gets the update. |
 | `text` | `value` (necessary) | | Maximum 500 characters. |
 
 1. The state `blocked` means that the writer waits for the user.
@@ -101,7 +101,19 @@ The user only reads the page. The user does not send commands to agents through 
 7. If a `counter` update has `set` and `inc`, the server uses `set` and puts a warning in the reply.
 8. If a number is sent as text, for example `"40"`, the server uses the number and puts a warning in the reply. The server rejects a result that is too large for a number. It also rejects an update in which a number field is present but is not a number. A default in its place would show something false.
 9. The server cuts a `text` value and the `text` of a `status` to 500 characters and puts a warning in the reply.
-10. Before rung R5, the types `timer` and `countdown` are not known types.
+
+Timer rules:
+
+1. A new timer starts with zero elapsed time. If the register had a different type, its timer also starts with zero elapsed time.
+2. A `start` on a timer that operates keeps its start time and elapsed time. A `stop` on a stopped timer keeps its elapsed time. The server records each accepted update and its source (refer to section 6).
+3. When the timer stops, the server adds the time since the last start to the elapsed time. If the clock went back to before the start, the server adds zero.
+4. The server changes the action to lowercase letters and puts a warning in the reply. If the action is then not permitted, the server rejects the update and gives the permitted actions.
+
+Countdown rules:
+
+1. If both fields are present, the server uses `deadline` and puts a warning in the reply. If the deadline is not correct, the server rejects the update.
+2. A deadline in the past is permitted.
+3. The minimum duration is one nanosecond. The deadline must have a four-digit year in UTC. The server rejects a value outside these limits.
 
 ### 5.3 Samples
 
@@ -160,6 +172,12 @@ PUT /api/tabs/anam.ingest/reg/files
 
 PUT /api/tabs/anam.ingest/reg/state
 {"type": "status", "state": "blocked", "text": "Schema decision necessary", "source": "ingest-agent"}
+
+PUT /api/tabs/anam.ingest/reg/elapsed
+{"type": "timer", "action": "start", "source": "ingest-agent"}
+
+PUT /api/tabs/anam.ingest/reg/review
+{"type": "countdown", "seconds": 90, "source": "ingest-agent"}
 
 POST /api/tabs/anam.ingest/log
 {"text": "Parsed batch 4", "source": "ingest-agent"}
@@ -220,11 +238,12 @@ The `value` object for each type:
 | `progress` | `{"value": 40, "total": 200}` |
 | `counter` | `{"value": 3}` |
 | `status` | `{"state": "blocked", "text": "..."}` |
-| `timer` | `{"running": true, "started": "<time>", "elapsed_ms": 0}` |
+| `timer` (running) | `{"running": true, "started": "<time>", "elapsed_ms": 0}` |
+| `timer` (stopped) | `{"running": false, "elapsed_ms": 250}` |
 | `countdown` | `{"deadline": "<time>"}` |
 | `text` | `{"value": "..."}` |
 
-For a timer, `elapsed_ms` is the time counted before the last start.
+For a running timer, `elapsed_ms` is the time counted before the last start. For a stopped timer, it is the full time counted in milliseconds. The server gives `started` and `deadline` in UTC. A running timer keeps its start time after a server restart. It includes the time with the server stopped.
 
 Tabs and sources are in the sequence of their names. Registers are in the sequence of `order`. Log lines are in the sequence of `id`.
 
@@ -270,6 +289,8 @@ An option can be at any position before `--`. The client reads all that comes af
 2. The command is always before `--`. The option `--tab` or `--source` without a value, or with an empty value, is an error. An incorrect value of a different option is ignored with a warning.
 3. In a line of `pipe`, a quote at the start of a word or of an option value keeps words together, until the same quote. All other quotes and backslashes are text, as in `can't` and `C:\new`. After `--`, the rest of the line is sent exactly as it is written. The client does not expand variables.
 4. `-h` directly after the command shows the help.
+5. A countdown duration is a positive value such as `90s`, `5m` or `1h30m`. The client sends it as `seconds`. The client sends an RFC 3339 time as `deadline`.
+6. A clock time such as `14:30` gives the next time with that hour and minute in the local time of the client. The client sends that time as `deadline`. If a clock change removes that time today, the client uses the next day that has it. If it occurs two times, the client uses the first occurrence that is still in the future.
 
 Examples:
 
@@ -277,6 +298,8 @@ Examples:
 stiggle use anam.ingest
 stiggle progress files 40/200
 stiggle status state blocked "Schema decision necessary"
+stiggle timer elapsed start
+stiggle countdown review 90s
 stiggle log "Parsed batch 4"
 stiggle end
 ```
@@ -300,7 +323,7 @@ stiggle end
 2. The client always ends with exit code 0, also when the server does not answer or rejects the update.
 3. The client writes warnings and errors from the server to the standard error stream. Thus an agent can read them and correct its next command. If that stream is closed, the client continues and the exit code does not change.
 4. With the option `--strict`, the client ends with exit code 1 on a failure. Use this option for tests only.
-5. A command other than `pipe` makes one attempt only. `pipe` sends a command again only if that cannot count something two times: the server certainly did not get it, or it is not an `inc` or a log line.
+5. A command other than `pipe` makes one attempt only. If `pipe` gets no reply, it sends an `inc`, a log line or a countdown with `seconds` again only if it knows that the server did not get it. It can send the other commands again.
 6. One update each second is sufficient for a register. Do not send more.
 7. With the option `--every <duration>`, the client sends the update only if the last update of that register was sent before that duration. The client keeps the time of the last send in a temporary file. It records the time before the send. If the file cannot be used, the client sends the update and writes a warning.
 8. The option `--every` applies only to `progress` and `counter` with `set`. For other commands, the client ignores the option and writes a warning.
@@ -309,7 +332,7 @@ stiggle end
 11. The command `stiggle pipe` reads commands from the standard input stream, one command on each line, without the word `stiggle`. It uses one connection. It sends all log lines. Use it for loops with many steps.
 12. `pipe` sends a maximum of one update each second for each `progress`, `counter` and `text` register. It holds the newest value and sends it when that second ends, also when no more input arrives.
 13. `pipe` combines the held commands of one `counter` into one command with the same result. It does not lose an `inc`. The result is exact for whole numbers up to 2^53.
-14. `pipe` sends all held values before it sends a `status`, `timer`, `countdown`, `end` or `rm` command, and at the end of the input.
+14. `pipe` sends all held values before it sends a `status`, `timer`, `countdown`, `end` or `rm` command, and at the end of the input. It sends timer and countdown commands in the sequence in which it read them.
 15. `pipe` always continues to read its input, also after a fault in Stiggle. While the server does not answer, `pipe` tries again one time each second and holds all that waits. While the work directory does not answer, `pipe` keeps 4 MiB of the input. A writer that sends more waits a maximum of 1.5 seconds, one time only.
 16. A new `status` replaces an older one of the same register that waits. The same rule applies to `rm` and `end`.
 17. `pipe` holds a maximum of 1024 log lines, 1024 values and 1024 commands of rule 14. Above that, it discards the oldest log lines or commands and writes a warning.
@@ -467,6 +490,7 @@ Storage:
 11. While a server operates, no other program can open its database. After a write that failed, the database is free until the next try. If another server used it in that time, the first server does not write to it again. It continues to accept updates and its message tells the user what to do.
 12. A server that is killed, or that loses its power, loses the changes of approximately the last 2 seconds.
 13. When the server stops, it waits a maximum of 3 seconds for the last write. If that write fails, the exit code is 1.
+14. The database format version for timers and countdowns is 3. The server can open files of versions 1 and 2. It changes them to version 3.
 
 Settings for `stiggle serve`:
 
