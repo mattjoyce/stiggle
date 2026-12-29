@@ -233,6 +233,49 @@ func TestHookReportsAWaitThatDidNotArrive(t *testing.T) {
 	w.hookStatus(parentName, "blocked", "Permission")
 }
 
+func TestHookKeepsAWaitWhenAReportFails(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	server := w.env["STIGGLE_URL"]
+	w.hookEvent("PermissionRequest", hookParent, `,"tool_name":"Bash"`)
+	w.env["STIGGLE_URL"] = "http://127.0.0.1:1"
+	w.hookEvent("PermissionRequest", hookParent, `,"tool_name":"Edit"`)
+	w.env["STIGGLE_URL"] = server
+	w.hookEvent("PostToolBatch", hookParent, `,"agent_id":"other"`)
+	w.hookStatus(parentName, "blocked", "Permission: Bash")
+	w.hookEvent("PostToolBatch", hookParent, "")
+	w.hookStatus(parentName, "running", "")
+
+	// The report of an earlier wait does not count for a new one.
+	w.env["STIGGLE_URL"] = "http://127.0.0.1:1"
+	w.hookEvent("PermissionRequest", hookParent, `,"tool_name":"Edit"`)
+	w.env["STIGGLE_URL"] = server
+	w.hookEvent("Notification", hookParent, `,"notification_type":"permission_prompt"`)
+	w.hookStatus(parentName, "blocked", "Permission")
+}
+
+func TestHookWhenADifferentHookKeepsTheLock(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	w.hookEvent("PermissionRequest", hookParent, `,"tool_name":"Bash"`)
+	dir := w.process("", io.Discard, io.Discard).hookSession(hookParent)
+	unlock, ok := tempstate.Lock(t.Context(), filepath.Join(dir, hookLock))
+	if !ok {
+		t.Fatal("the hook kept its lock")
+	}
+	defer unlock()
+
+	start := time.Now()
+	w.hookStart(hookParent, "resume")
+	if elapsed := time.Since(start); elapsed < startPatience || elapsed > lockPatience {
+		t.Errorf("SessionStart took %v, want a short wait for the lock", elapsed)
+	}
+	w.hookEvent("UserPromptSubmit", hookParent, "")
+	w.hookStatus(parentName, "running", "")
+}
+
 func TestHookSendsTheEndFirst(t *testing.T) {
 	t.Parallel()
 	w := newWriter(t)

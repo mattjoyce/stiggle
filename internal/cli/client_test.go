@@ -95,7 +95,7 @@ func TestUseShowsTheTab(t *testing.T) {
 		t.Errorf("use without a name chose a tab: %d, %q", code, out)
 	}
 	w.run("", "use", "a.b")
-	if code, out := w.run("", "use", "--strict"); code != 0 || !strings.Contains(out, "Tab a.b is chosen") {
+	if code, out := w.run("", "use", "--strict"); code != 0 || !strings.Contains(out, "Tab a.b is chosen") || !strings.Contains(out, "The source is box-my-project.") {
 		t.Errorf("use after a choice = %d, %q", code, out)
 	}
 }

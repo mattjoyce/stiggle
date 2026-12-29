@@ -130,15 +130,17 @@ func (p process) hook(ctx context.Context) {
 	}
 
 	source := hookSource(in.SessionID)
-	unlock := p.lockHooks(ctx, in.SessionID)
-	defer unlock()
-	if in.Event == "SessionStart" {
+	if in.Event == "SessionStart" { // The session waits for this hook.
 		if in.Start != "compact" {
+			unlock := p.lockHooks(ctx, in.SessionID, startPatience)
 			clearHookSession(p.hookSession(in.SessionID))
+			unlock()
 		}
 		p.hookStart(ctx, in.Directory, source)
 		return
 	}
+	unlock := p.lockHooks(ctx, in.SessionID, lockPatience)
+	defer unlock()
 	tab, chosen := p.hookTab(in.Directory, source)
 	if ctx.Err() != nil {
 		return
@@ -149,8 +151,8 @@ func (p process) hook(ctx context.Context) {
 	if !p.hookWaits(in.SessionID, in.AgentID, report.wait) {
 		return
 	}
-	if !p.sendHook(ctx, tab, source, chosen, report) && report.state == "blocked" {
-		p.forgetWait(in.SessionID, in.AgentID)
+	if p.sendHook(ctx, tab, source, chosen, report) && chosen && report.state == "blocked" {
+		_ = createHookMarker(filepath.Join(p.hookSession(in.SessionID), hookReported))
 	}
 }
 

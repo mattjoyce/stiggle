@@ -310,7 +310,7 @@ stiggle end
 ### 9.2 Tab and source
 
 1. The client finds the tab in this sequence: the `--tab` option, the environment variable `STIGGLE_TAB`, a `.stiggle` file, the name of the work directory.
-2. The command `stiggle use <tab>` writes the tab name to a `.stiggle` file in the work directory. The file contains only the tab name, on one line. Without a name, the command shows the tab for the work directory and what chose it, and changes nothing.
+2. The command `stiggle use <tab>` writes the tab name to a `.stiggle` file in the work directory. The file contains only the tab name, on one line. Without a name, the command shows the tab for the work directory, what chose it, and the source, and changes nothing.
 3. The client looks for the `.stiggle` file in the work directory and then in each directory above it.
 4. The client finds the source in this sequence: the `--source` option, the environment variable `STIGGLE_SOURCE`, the name of the computer and the name of the project directory together.
 5. The project directory is the directory that contains the nearest `.stiggle` file in or above the work directory. If there is no such file, it is the work directory.
@@ -485,7 +485,7 @@ The repository contains a plugin for Claude Code in the directory `plugin`. It h
 
 A skill tells an agent how to use Stiggle. The skill must contain these instructions:
 
-1. Before the first update, run `stiggle use` with no name. It tells if a tab is chosen. If one is chosen, use it and do not ask the user.
+1. Before the first update, run `stiggle use` with no name. It tells if a tab is chosen, and which source the updates have. If a tab is chosen, use it and do not ask the user.
 2. If none is chosen, run `stiggle tabs`. Ask the user for the tab name and show the existing tabs as options. Then run `stiggle use <tab>`.
 3. If there is no user to ask, do not run `stiggle use <tab>`. The client then uses the name of the work directory.
 4. Use specific register names.
@@ -506,7 +506,7 @@ The hooks run the command `stiggle hook`, which reads one Claude Code event from
 5. When the session ends, the hook removes the register of the session and sends the end message.
 6. The hook sends the name of a tool. It does not send the input of a tool, a prompt or a message.
 7. The hook always ends with exit code 0 in 1.5 seconds. All hooks but the first and the last of a session operate in the background, so the session does not wait for them.
-8. The hooks of one session report one after the other, in the sequence in which they start. A hook waits a maximum of 0.7 seconds for the one before it. Then it reports without waiting, and the next hook corrects a wrong state. A hook that arrives after the end of the session does nothing.
+8. The hooks of one session report one after the other, in the sequence in which they start. A hook waits a maximum of 0.7 seconds for the one before it. Then it reports without waiting, and the next hook corrects a wrong state. After the last hook of a session there is no next hook. Thus, with a slow server, a state that arrives after the end can stay on the page. The page then shows it as stale. The first hook waits a maximum of 0.1 seconds, because the session waits for it. A hook that arrives after the end of the session does nothing.
 
 ## 12. Implementation
 
@@ -556,7 +556,7 @@ Quality:
 
 Expected quantities: 10 to 30 tabs, a maximum of 32 registers in a tab, 500 log lines in a tab, 1 to 3 pages open.
 
-Limits: 100 tabs, 100 registers in a tab, 100 sources in a tab. The server rejects an update that needs a new item above a limit. It always accepts updates to items that exist. A source is finished when it sent the end message, or when it is silent for 7 days. In a full tab, a new register replaces the oldest register of a finished source. A new source replaces the oldest finished source that is the source of no register.
+Limits: 100 tabs, 100 registers in a tab, 100 sources in a tab. The server rejects an update that needs a new item above a limit. It always accepts updates to items that exist. A source is finished when it sent the end message, or when it is silent for 7 days. In a full tab, a new register replaces the oldest register of a finished source, but not a register of the source that sends the update. A new source replaces the oldest finished source that is the source of no register.
 
 ## 13. The ladder and acceptance tests
 

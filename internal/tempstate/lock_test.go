@@ -63,3 +63,53 @@ func TestLockOfAKilledProcess(t *testing.T) {
 		t.Error("the lock was not released")
 	}
 }
+
+func TestLockInSequence(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "lock")
+	// A process that was killed left this place. It must hold nobody.
+	if err := os.WriteFile(path+".00000000000000000001-1", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	first, ok := Lock(ctx, path)
+	if !ok {
+		t.Fatal("the place of a killed process holds the lock")
+	}
+	const waiters = 8
+	order := make(chan int, waiters)
+	for i := range waiters {
+		go func() {
+			unlock, _ := Lock(ctx, path)
+			order <- i
+			unlock()
+		}()
+		for { // Wait until it has its place.
+			if places, _ := filepath.Glob(path + ".*"); len(places) == i+1 {
+				break
+			}
+			if ctx.Err() != nil {
+				t.Fatal("a process that waits has no place")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	first()
+	for i := range waiters {
+		if got := <-order; got != i {
+			t.Errorf("waiter %d got the lock at position %d", got, i)
+		}
+	}
+}
+
+func TestLockThatIsNotPossible(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	unlock, ok := Lock(ctx, filepath.Join(t.TempDir(), "missing", "lock"))
+	unlock()
+	if ok || ctx.Err() != nil {
+		t.Errorf("Lock = %t, context %v, want an answer at once", ok, ctx.Err())
+	}
+}

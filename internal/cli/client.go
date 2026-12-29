@@ -222,10 +222,11 @@ func (p process) use(args []string) bool {
 	return true
 }
 
-// showTab tells which tab the work directory has, and changes nothing. An agent
-// uses it to decide if it must ask the user.
+// showTab tells which tab and source the work directory has, and changes
+// nothing. An agent uses it to decide if it must ask the user, and if hooks
+// report for it.
 func (p process) showTab() bool {
-	in := where.Input{LookupEnv: p.lookupEnv}
+	in := where.Input{LookupEnv: p.lookupEnv, Hostname: p.hostname}
 	if dir, err := p.workDir(); err == nil {
 		in.WorkDir = dir
 	}
@@ -239,6 +240,7 @@ func (p process) showTab() bool {
 	default:
 		_, _ = fmt.Fprintf(p.stdout, "No tab is chosen for this directory. Updates go to tab %s. To choose one: stiggle use <tab>\n", place.Tab)
 	}
+	_, _ = fmt.Fprintf(p.stdout, "The source is %s.\n", place.Source)
 	return true
 }
 

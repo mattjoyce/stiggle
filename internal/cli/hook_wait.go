@@ -19,8 +19,13 @@ const (
 	hookMain          = "main"
 	hookEnded         = "ended"
 	hookLock          = "lock"
+	// hookReported tells that the server has the state blocked. It is separate
+	// from the waits: an update that failed does not end a wait.
+	hookReported = "reported"
 	// lockPatience leaves SessionEnd the time to send.
 	lockPatience = 700 * time.Millisecond
+	// startPatience is short, because the session waits for its first hook.
+	startPatience = 100 * time.Millisecond
 )
 
 func (p process) hookSession(session string) string {
@@ -29,9 +34,9 @@ func (p process) hookSession(session string) string {
 
 // lockHooks makes the hooks of one session report one after the other. They are
 // separate processes, and without it an old state can arrive after a new one.
-// It is best effort: with a server that needs longer than lockPatience, the hook
+// It is best effort: with a server that needs longer than patience, the hook
 // continues without the lock. The next hook then corrects a wrong state.
-func (p process) lockHooks(ctx context.Context, session string) (unlock func()) {
+func (p process) lockHooks(ctx context.Context, session string, patience time.Duration) (unlock func()) {
 	if _, err := tempstate.OpenDir(p.hookDir); err != nil {
 		return func() {}
 	}
@@ -39,16 +44,10 @@ func (p process) lockHooks(ctx context.Context, session string) (unlock func()) 
 	if _, err := tempstate.OpenDir(dir); err != nil {
 		return func() {}
 	}
-	ctx, cancel := context.WithTimeout(ctx, lockPatience)
+	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	unlock, _ = tempstate.Lock(ctx, filepath.Join(dir, hookLock))
 	return unlock
-}
-
-// forgetWait is for a report that did not arrive. The notification that comes
-// later must then report the wait.
-func (p process) forgetWait(session, agent string) {
-	_ = os.Remove(filepath.Join(p.hookSession(session), waitName(agent)))
 }
 
 func waitName(agent string) string {
@@ -58,14 +57,14 @@ func waitName(agent string) string {
 	return hookAgentPrefix + tempstate.Key(agent)
 }
 
-// clearHookSession forgets all about a session, but not a lock.
+// clearHookSession forgets all about a session, but not the lock and its queue.
 func clearHookSession(dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	for _, entry := range entries {
-		if entry.Name() != hookLock {
+		if entry.Name() != hookLock && !strings.HasPrefix(entry.Name(), hookLock+".") {
 			_ = os.Remove(filepath.Join(dir, entry.Name()))
 		}
 	}
@@ -98,18 +97,29 @@ func (p process) hookWaits(session, agent string, action waitAction) bool {
 	case recordWait:
 		_ = createHookMarker(marker)
 	case notifyWait:
-		if anyHookWait(dir) {
-			return false
+		if !anyHookWait(dir) {
+			_ = createHookMarker(marker)
+			return true
 		}
-		_ = createHookMarker(marker)
+		_, err := os.Lstat(filepath.Join(dir, hookReported))
+		return err != nil
 	case releaseWait:
-		return os.Remove(marker) == nil && !anyHookWait(dir)
+		return os.Remove(marker) == nil && noHookWait(dir)
 	case resumeWait:
 		if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return true
 		}
-		return !anyHookWait(dir)
+		return noHookWait(dir)
 	}
+	return true
+}
+
+// noHookWait tells if no agent waits. The state blocked then ends.
+func noHookWait(dir string) bool {
+	if anyHookWait(dir) {
+		return false
+	}
+	_ = os.Remove(filepath.Join(dir, hookReported))
 	return true
 }
 
