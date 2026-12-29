@@ -254,6 +254,51 @@ func TestHookKeepsAWaitWhenAReportFails(t *testing.T) {
 	w.hookStatus(parentName, "blocked", "Permission: Edit")
 }
 
+func TestHookNotificationSendsTheNewestWait(t *testing.T) {
+	t.Parallel()
+	w := newWriter(t)
+	w.env["STIGGLE_TAB"] = "work"
+	const notification = `,"notification_type":"permission_prompt"`
+	server := w.env["STIGGLE_URL"]
+	w.hookEvent("PermissionRequest", hookParent, `,"tool_name":"Bash"`)
+	w.env["STIGGLE_URL"] = "http://127.0.0.1:1"
+	w.hookEvent("PermissionRequest", hookParent, `,"tool_name":"Edit"`)
+	w.env["STIGGLE_URL"] = server
+	w.hookStatus(parentName, "blocked", "Permission: Bash")
+	w.hookEvent("Notification", hookParent, notification)
+	w.hookStatus(parentName, "blocked", "Permission: Edit")
+
+	// Each agent is the newest in turn, so the sequence of the names does not decide.
+	w.hookEvent("PermissionRequest", hookParent, `,"agent_id":"a","tool_name":"Read"`)
+	w.hookEvent("PermissionRequest", hookParent, `,"agent_id":"b","tool_name":"Write"`)
+	dir := w.process("", io.Discard, io.Discard).hookSession(hookParent)
+	texts := map[string]string{"": "Permission: Edit", "a": "Permission: Read", "b": "Permission: Write"}
+	at := w.now
+	for agent, text := range texts {
+		at = at.Add(time.Minute)
+		for other := range texts {
+			when := at.Add(-time.Second)
+			if other == agent {
+				when = at
+			}
+			if err := os.Chtimes(filepath.Join(dir, waitName(other)), when, when); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.hookEvent("Notification", hookParent, notification)
+		w.hookStatus(parentName, "blocked", text)
+	}
+
+	// A hook that was killed can leave empty files.
+	for agent := range texts {
+		if err := os.Truncate(filepath.Join(dir, waitName(agent)), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.hookEvent("Notification", hookParent, notification)
+	w.hookStatus(parentName, "blocked", "Permission")
+}
+
 func TestHookWhenADifferentHookKeepsTheLock(t *testing.T) {
 	t.Parallel()
 	w := newWriter(t)

@@ -501,7 +501,7 @@ The hooks run the command `stiggle hook`, which reads one Claude Code event from
 
 1. Each session has its own source: `claude-` and the first 8 characters of the session identifier. The hook gives this name to all commands of the session in `STIGGLE_SOURCE`. Thus a session that ends does not end a different one.
 2. Each session has one `status` register with the same name as its source. The hook sends it only if a tab is chosen, with a `.stiggle` file or with `STIGGLE_TAB`. It does not make a tab for each directory in which a session starts.
-3. The state is `running` while the agent works, and `blocked` while the agent or one of its subagents waits for the user. Claude Code gives no event when the user permits a tool. Thus the state stays `blocked` until that tool has finished.
+3. The state is `running` while the agent works, and `blocked` while the agent or one of its subagents waits for the user. Claude Code gives no event when the user permits a tool. Thus the state stays `blocked` until that tool has finished. When Claude Code notifies the user of a permission, the hook sends the state again, because the first update can fail.
 4. When a turn ends and no background work continues, the state is `idle` and the hook sends the end message. The next prompt sets the state to `running`.
 5. When the session ends, the hook removes the register of the session and sends the end message.
 6. The hook sends the name of a tool. It does not send the input of a tool, a prompt or a message.

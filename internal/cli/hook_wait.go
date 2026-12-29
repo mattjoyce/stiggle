@@ -97,7 +97,9 @@ func (p process) hookWaits(session, agent string, report hookReport) (hookReport
 		_ = os.WriteFile(marker, []byte(report.text), 0o600)
 	case notifyWait:
 		if text, waits := newestHookWait(dir); waits {
-			report.text = text // Send it again. It names the tool.
+			if text != "" { // A hook that was killed can leave an empty file.
+				report.text = text // Send it again. It names the tool.
+			}
 		} else {
 			_ = os.WriteFile(marker, []byte(report.text), 0o600)
 		}
