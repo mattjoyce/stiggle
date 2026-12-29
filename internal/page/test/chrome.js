@@ -26,6 +26,9 @@ export async function launch() {
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', 'about:blank',
   ], { stdio: 'ignore' });
+  // A test that crashes or is stopped must not leave a browser that operates.
+  process.on('exit', () => chrome.kill());
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => process.exit(1));
   let failed;
   chrome.on('error', (err) => { failed = err; });
   let address;

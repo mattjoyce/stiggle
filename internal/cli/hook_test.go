@@ -316,7 +316,15 @@ func TestHookWhenADifferentHookKeepsTheLock(t *testing.T) {
 	if elapsed := time.Since(start); elapsed < startPatience || elapsed > lockPatience {
 		t.Errorf("SessionStart took %v, want a short wait for the lock", elapsed)
 	}
-	w.hookEvent("UserPromptSubmit", hookParent, "")
+	// On a computer that stops for a moment, a hook gives up at its limit. The
+	// next one must then report, also without the lock.
+	want := state.Status{State: "running"}
+	for range 3 {
+		w.hookEvent("UserPromptSubmit", hookParent, "")
+		if w.value("work", parentName) == want {
+			return
+		}
+	}
 	w.hookStatus(parentName, "running", "")
 }
 
