@@ -51,7 +51,7 @@ const (
 	resumeWait  waitAction = iota // This agent works again.
 	releaseWait                   // This agent stopped. It reports only if it waited.
 	recordWait
-	notifyWait // The user did not answer yet. Perhaps the wait is known.
+	notifyWait // The user did not answer yet. Perhaps the first report failed.
 	forgetWaits
 	endSession // Forget the waits, and ignore hooks that arrive later.
 )
@@ -148,11 +148,8 @@ func (p process) hook(ctx context.Context) {
 	if in.Event == "UserPromptSubmit" {
 		in.AgentID = ""
 	}
-	if !p.hookWaits(in.SessionID, in.AgentID, report.wait) {
-		return
-	}
-	if p.sendHook(ctx, tab, source, chosen, report) && chosen && report.state == "blocked" {
-		_ = createHookMarker(filepath.Join(p.hookSession(in.SessionID), hookReported))
+	if report, send := p.hookWaits(in.SessionID, in.AgentID, report); send {
+		p.sendHook(ctx, tab, source, chosen, report)
 	}
 }
 
@@ -209,11 +206,10 @@ func (p process) hookStart(ctx context.Context, cwd, source string) {
 	_, _ = io.WriteString(p.stdout, "No Stiggle tab is chosen for this directory.\nUse the stiggle skill before work with several steps. It says how to ask the user one time.\n")
 }
 
-// sendHook gives false if the server did not get all of the report.
-func (p process) sendHook(ctx context.Context, tab, source string, chosen bool, report hookReport) bool {
+func (p process) sendHook(ctx context.Context, tab, source string, chosen bool, report hookReport) {
 	server, err := where.Server(p.lookupEnv)
 	if err != nil {
-		return false
+		return
 	}
 	// Share one deadline across both operations, including time spent waiting
 	// for a reply. The outer deadline also covers input and the file system.
@@ -230,12 +226,14 @@ func (p process) sendHook(ctx context.Context, tab, source string, chosen bool, 
 		return !errors.As(err, &down)
 	}
 	if chosen && !report.remove && !send(update.Command{Verb: update.Status, Name: source, State: report.state, Text: report.text}) {
-		return false
+		return
 	}
 	if report.end && !send(update.Command{Verb: update.End}) {
-		return false
+		return
 	}
 	// This is last, because perhaps there is time for only one. A register that
 	// stays shows an old state, but a source that did not end looks dead.
-	return !chosen || !report.remove || send(update.Command{Verb: update.Remove, Name: source})
+	if chosen && report.remove {
+		send(update.Command{Verb: update.Remove, Name: source})
+	}
 }

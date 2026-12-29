@@ -59,7 +59,7 @@ If the loop cannot use a pipe, add `--every 2s` to `progress` or to `counter <na
 
 ## 3. When you wait, and when you stop
 
-Look at the source that `stiggle use` showed. If it starts with `claude-` and a tab is chosen, hooks do this part for you: they show the session as `running`, `blocked` or `idle`, and send `stiggle end`. Do not send these yourself. If no tab is chosen, the hooks only send `stiggle end`.
+Look at the source that `stiggle use` showed. If it is `claude-` and 8 characters, such as `claude-1a2b3c4d`, and a tab is chosen, hooks do this part for you: they show the session as `running`, `blocked` or `idle`, and send `stiggle end`. Do not send these yourself. If no tab is chosen, the hooks only send `stiggle end`.
 
 Without the hooks:
 

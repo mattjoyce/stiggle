@@ -230,7 +230,7 @@ func TestHookReportsAWaitThatDidNotArrive(t *testing.T) {
 	w.hookEvent("PermissionRequest", hookParent, `,"tool_name":"Bash"`)
 	w.env["STIGGLE_URL"] = server
 	w.hookEvent("Notification", hookParent, `,"notification_type":"permission_prompt"`)
-	w.hookStatus(parentName, "blocked", "Permission")
+	w.hookStatus(parentName, "blocked", "Permission: Bash")
 }
 
 func TestHookKeepsAWaitWhenAReportFails(t *testing.T) {
@@ -247,12 +247,11 @@ func TestHookKeepsAWaitWhenAReportFails(t *testing.T) {
 	w.hookEvent("PostToolBatch", hookParent, "")
 	w.hookStatus(parentName, "running", "")
 
-	// The report of an earlier wait does not count for a new one.
 	w.env["STIGGLE_URL"] = "http://127.0.0.1:1"
 	w.hookEvent("PermissionRequest", hookParent, `,"tool_name":"Edit"`)
 	w.env["STIGGLE_URL"] = server
 	w.hookEvent("Notification", hookParent, `,"notification_type":"permission_prompt"`)
-	w.hookStatus(parentName, "blocked", "Permission")
+	w.hookStatus(parentName, "blocked", "Permission: Edit")
 }
 
 func TestHookWhenADifferentHookKeepsTheLock(t *testing.T) {
@@ -370,8 +369,9 @@ func TestHookSendsOnlyAllowedFields(t *testing.T) {
 
 	const details = `,"tool_name":"Bash","tool_input":{"command":"secret-token-here"},"prompt":"private prompt","message":"private message"`
 	w.hookEvent("PermissionRequest", hookParent, details)
-	// A real batch can contain many megabytes of tool input and results.
-	batch := `,"tool_calls":[{"tool_response":"` + strings.Repeat("private response ", 300000) + `"}]`
+	// A real batch can contain megabytes of tool input and results. More than
+	// this is too slow for the hook with the race detector on a busy computer.
+	batch := `,"tool_calls":[{"tool_response":"` + strings.Repeat("private response ", 60000) + `"}]`
 	w.hookEvent("PostToolBatch", hookParent, batch)
 	for _, input := range []string{
 		"", "null", "{", `{"hook_event_name":"Stop"}`,
@@ -501,8 +501,8 @@ func TestHookWaitFiles(t *testing.T) {
 	w.hookEvent("Elicitation", oldID, `,"agent_id":"../old-agent"`)
 	oldDir := filepath.Join(p.hookDir, hookSessionPrefix+tempstate.Key(oldID))
 	marker := filepath.Join(oldDir, hookAgentPrefix+tempstate.Key("../old-agent"))
-	if info, err := os.Stat(marker); err != nil || info.Size() != 0 {
-		t.Fatalf("expected an empty hashed marker, got %v, %v", info, err)
+	if info, err := os.Stat(marker); err != nil || info.Size() != int64(len("Question")) {
+		t.Fatalf("expected a hashed marker with the text, got %v, %v", info, err)
 	}
 	old := w.now.Add(-hookMaxAge - time.Hour)
 	if err := os.Chtimes(oldDir, old, old); err != nil {

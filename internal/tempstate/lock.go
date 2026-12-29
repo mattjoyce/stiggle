@@ -13,7 +13,9 @@ import (
 var errLocked = errors.New("a different process has the lock")
 
 // Lock waits until this process has the lock on path, or until ctx ends.
-// Processes get the lock in the sequence in which they called Lock. The system
+// Processes get the lock in the sequence in which they called Lock, as far as
+// the clock and the file system tell it. This is best effort: a clock that goes
+// back can change the sequence, but two processes never have the lock. The system
 // releases the lock when the process ends, also when it is killed. The file
 // stays. ok is false without a lock, and unlock is then safe to call.
 //

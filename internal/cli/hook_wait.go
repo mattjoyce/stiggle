@@ -19,9 +19,6 @@ const (
 	hookMain          = "main"
 	hookEnded         = "ended"
 	hookLock          = "lock"
-	// hookReported tells that the server has the state blocked. It is separate
-	// from the waits: an update that failed does not end a wait.
-	hookReported = "reported"
 	// lockPatience leaves SessionEnd the time to send.
 	lockPatience = 700 * time.Millisecond
 	// startPatience is short, because the session waits for its first hook.
@@ -70,20 +67,22 @@ func clearHookSession(dir string) {
 	}
 }
 
-// hookWaits records changes to this agent's wait. It returns whether the report
-// should go to the server. The files are best effort.
-func (p process) hookWaits(session, agent string, action waitAction) bool {
+// hookWaits records changes to this agent's wait. It gives the report for the
+// server, and whether to send it. The files are best effort. They say who waits
+// and why, and not what the server knows, because a failed update does not tell.
+func (p process) hookWaits(session, agent string, report hookReport) (hookReport, bool) {
+	action := report.wait
 	if _, err := tempstate.OpenDir(p.hookDir); err != nil {
-		return action != releaseWait // It is not known that this agent waited.
+		return report, action != releaseWait // It is not known that this agent waited.
 	}
 	dir := p.hookSession(session)
 	if _, err := tempstate.OpenDir(dir); err != nil {
-		return action != releaseWait // It is not known that this agent waited.
+		return report, action != releaseWait // It is not known that this agent waited.
 	}
 	now := p.now()
 	_ = os.Chtimes(dir, now, now)
 	if _, err := os.Lstat(filepath.Join(dir, hookEnded)); err == nil && action != endSession {
-		return false // This hook is late.
+		return report, false // This hook is late.
 	}
 
 	marker := filepath.Join(dir, waitName(agent))
@@ -92,56 +91,51 @@ func (p process) hookWaits(session, agent string, action waitAction) bool {
 		clearHookSession(dir)
 	case endSession:
 		clearHookSession(dir)
-		_ = createHookMarker(filepath.Join(dir, hookEnded))
+		_ = os.WriteFile(filepath.Join(dir, hookEnded), nil, 0o600)
 		cleanHookWaits(p.hookDir, dir, now)
 	case recordWait:
-		_ = createHookMarker(marker)
+		_ = os.WriteFile(marker, []byte(report.text), 0o600)
 	case notifyWait:
-		if !anyHookWait(dir) {
-			_ = createHookMarker(marker)
-			return true
+		if text, waits := newestHookWait(dir); waits {
+			report.text = text // Send it again. It names the tool.
+		} else {
+			_ = os.WriteFile(marker, []byte(report.text), 0o600)
 		}
-		_, err := os.Lstat(filepath.Join(dir, hookReported))
-		return err != nil
 	case releaseWait:
-		return os.Remove(marker) == nil && noHookWait(dir)
+		if os.Remove(marker) != nil {
+			return report, false
+		}
+		_, waits := newestHookWait(dir)
+		return report, !waits
 	case resumeWait:
 		if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return true
+			return report, true
 		}
-		return noHookWait(dir)
+		_, waits := newestHookWait(dir)
+		return report, !waits
 	}
-	return true
+	return report, true
 }
 
-// noHookWait tells if no agent waits. The state blocked then ends.
-func noHookWait(dir string) bool {
-	if anyHookWait(dir) {
-		return false
-	}
-	_ = os.Remove(filepath.Join(dir, hookReported))
-	return true
-}
-
-func anyHookWait(dir string) bool {
+// newestHookWait gives the text of the wait that started last.
+func newestHookWait(dir string) (text string, waits bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return false
+		return "", false
 	}
+	var newest time.Time
 	for _, entry := range entries {
-		if entry.Type().IsRegular() && (entry.Name() == hookMain || strings.HasPrefix(entry.Name(), hookAgentPrefix)) {
-			return true
+		if !entry.Type().IsRegular() || (entry.Name() != hookMain && !strings.HasPrefix(entry.Name(), hookAgentPrefix)) {
+			continue
 		}
+		info, err := entry.Info()
+		if err != nil || (waits && info.ModTime().Before(newest)) {
+			continue
+		}
+		data, _ := os.ReadFile(filepath.Clean(filepath.Join(dir, entry.Name())))
+		text, waits, newest = string(data), true, info.ModTime()
 	}
-	return false
-}
-
-func createHookMarker(path string) error {
-	file, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	return file.Close()
+	return text, waits
 }
 
 // cleanHookWaits removes the directories of sessions that were killed.
