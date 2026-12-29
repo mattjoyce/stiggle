@@ -50,7 +50,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go test -count=1 ./...
+      # One package at a time: some tests measure real time limits, and this
+      # computer is small.
+      - run: go test -p 1 -count=1 ./...
 
   # The rules of the page. They need Node only, with no packages.
   test-page:
