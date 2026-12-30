@@ -4,7 +4,7 @@ When several agents and pipelines run at once, their progress is spread across t
 
 Stiggle puts them all on one web page. Agents and scripts send short updates from the command line, and the page shows them as they arrive.
 
-> **Status:** rungs R0 to R7 of the [ladder](#the-ladder) below are built. The latest release, v0.4.0, contains R0 to R4.
+> **Status:** rungs R0 to R7 of the [ladder](#the-ladder) below are built. The latest release, v0.5.0, contains all of them.
 
 ## Install
 
@@ -88,7 +88,7 @@ Select a group in the tab strip to see the registers of all its tabs on one page
 
 ### Claude Code
 
-The plugin shows each Claude Code session on the page: `running`, `idle`, or `blocked` when it waits for you. It also teaches the agent to report its own progress. It needs a `stiggle` in your `PATH` that has the command `stiggle hook`, which v0.4.0 does not have.
+The plugin shows each Claude Code session on the page: `running`, `idle`, or `blocked` when it waits for you. It also teaches the agent to report its own progress. It needs `stiggle` v0.5.0 or later in your `PATH`.
 
 ```text
 /plugin install stiggle --marketplace mattjoyce/stiggle
